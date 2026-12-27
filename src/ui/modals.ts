@@ -65,7 +65,7 @@ export function renderActiveModal(opts: {
 
   return `
     <div class="modal-backdrop" id="modal-backdrop" data-action="backdrop-close">
-      <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-card" role="dialog" aria-modal="true"${opts.modal === 'blueprint_zoom' ? ' style="max-width:900px;"' : ''}>
         ${inner}
       </div>
     </div>

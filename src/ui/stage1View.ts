@@ -214,7 +214,7 @@ function renderSubstep1A(
                             <div class="serif" style="font-size:18px;font-weight:600;">${esc(prop.title)}</div>
                             <div class="small muted" style="margin-top:2px;">${esc(prop.why_it_works)}</div>
                           </div>
-                          <div class="small pill pill-ok" style="align-self:flex-start;">${esc(prop.make_ahead_summary)}</div>
+                          <div class="small pill pill-ok" style="align-self:flex-start;white-space:normal;max-width:100%;line-height:1.35;">${esc(prop.make_ahead_summary)}</div>
                           <div class="surface-alt small stack-sm" style="gap:6px;">
                             ${prop.recipes
                               .map(

@@ -236,6 +236,13 @@ type CommonsPageRecord = {
   }[];
 };
 
+function canonicalImageToken(url: string, title = ''): string {
+  const cleanTitle = title.replace(/^File:/i, '').trim().toLowerCase();
+  if (cleanTitle) return cleanTitle;
+  const tail = url.split('/').pop() || url;
+  return tail.replace(/^\d+px-/, '').split('?')[0].toLowerCase();
+}
+
 function filterCommonsPages(
   pages: CommonsPageRecord[],
   usedUrls: Set<string>,
@@ -243,7 +250,7 @@ function filterCommonsPages(
 ): CommonsImageHit[] {
   const hits: CommonsImageHit[] = [];
   const badTitleRe =
-    /\b(map|flag|logo|icon|diagram|chart|graph|menu|sign|storefront|supermarket|airline|tray|cafeteria|building|portrait|person|people|stamp|drawing|sketch|cutlery|knife|fork|spoon)\b/i;
+    /\b(map|flag|logo|icon|diagram|chart|graph|menu|sign|storefront|supermarket|airline|tray|cafeteria|building|exterior|house|facade|museum|castle|palace|church|street|portrait|person|people|hand|hands|stamp|drawing|sketch|cutlery|knife|fork|spoon|18\d\d|19[0-7]\d)\b/i;
 
   for (const p of pages) {
     const title = p.title || '';
@@ -255,7 +262,13 @@ function filterCommonsPages(
     if ((info.width || 0) < 380 || (info.height || 0) < 260) continue;
 
     const imgUrl = info.thumburl || info.url || '';
-    if (!imgUrl.startsWith('https://') || imgUrl.includes('fileicon-') || usedUrls.has(imgUrl)) {
+    const canon = canonicalImageToken(imgUrl, title);
+    if (
+      !imgUrl.startsWith('https://') ||
+      imgUrl.includes('fileicon-') ||
+      usedUrls.has(imgUrl) ||
+      usedUrls.has(canon)
+    ) {
       continue;
     }
 
@@ -265,6 +278,7 @@ function filterCommonsPages(
       .slice(0, 42);
     const license = (info.extmetadata?.LicenseShortName?.value || 'CC').trim();
     usedUrls.add(imgUrl);
+    usedUrls.add(canon);
     hits.push({
       thumbUrl: imgUrl,
       credit: rawArtist ? `${rawArtist} (${license} · Wikimedia)` : `Wikimedia Commons (${license})`,
@@ -272,6 +286,159 @@ function filterCommonsPages(
     });
     if (hits.length >= limit) break;
   }
+  return hits;
+}
+
+/**
+ * Curated culinary dish & cocktail photography lookup via TheMealDB / TheCocktailDB
+ * (100% genuine studio-lit food & drink photographs, CORS-open, zero API key required).
+ */
+async function fetchCuratedFoodDbPhotos(
+  recipe: RecipeSpec,
+  level: PlatingLevel,
+  usedUrls: Set<string>,
+  limit = 3,
+): Promise<CommonsImageHit[]> {
+  const hits: CommonsImageHit[] = [];
+  const text = `${recipe.course} ${recipe.title} ${recipe.ingredients
+    .map((i) => (typeof i === 'string' ? i : i.item))
+    .join(' ')}`.toLowerCase();
+  const isDrink =
+    String(recipe.course).toLowerCase().includes('aperitif') ||
+    /\b(spritz|cocktail|mocktail|fizz|tonic|highball|paloma|wine|negroni|martini)\b/.test(text);
+
+  const levelOffset = level === 'Effortless' ? 0 : level === 'Elevated' ? 4 : 8;
+  const seedHash = Array.from(recipe.id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
+  const pushCandidate = (thumbUrl: string, label: string, site: string): void => {
+    const canon = canonicalImageToken(thumbUrl);
+    if (!thumbUrl.startsWith('https://') || usedUrls.has(thumbUrl) || usedUrls.has(canon)) return;
+    usedUrls.add(thumbUrl);
+    usedUrls.add(canon);
+    hits.push({
+      thumbUrl,
+      credit: `${label} (${site})`,
+      pageUrl: site === 'TheCocktailDB' ? 'https://www.thecocktaildb.com' : 'https://www.themealdb.com',
+    });
+  };
+
+  try {
+    if (isDrink) {
+      const drinkKeywords = ['gin', 'lemon', 'orange', 'fizz', 'tonic'].filter((k) =>
+        text.includes(k),
+      );
+      for (const kw of [...drinkKeywords.slice(0, 2), 'spritz']) {
+        if (hits.length >= limit) break;
+        const r = await fetch(
+          `https://www.thecocktaildb.com/api/json/v1/1/search.php?s=${encodeURIComponent(kw)}`,
+        );
+        if (r.ok) {
+          const j = (await r.json()) as {
+            drinks?: { strDrink?: string; strDrinkThumb?: string }[] | null;
+          };
+          for (const d of j.drinks || []) {
+            if (hits.length >= limit) break;
+            if (d.strDrinkThumb) pushCandidate(d.strDrinkThumb, d.strDrink || 'Cocktail', 'TheCocktailDB');
+          }
+        }
+      }
+      if (hits.length < limit) {
+        const r = await fetch(
+          'https://www.thecocktaildb.com/api/json/v1/1/filter.php?c=Cocktail',
+        );
+        if (r.ok) {
+          const j = (await r.json()) as {
+            drinks?: { strDrink?: string; strDrinkThumb?: string }[] | null;
+          };
+          const list = j.drinks || [];
+          for (let i = 0; i < list.length && hits.length < limit; i++) {
+            const d = list[(seedHash + levelOffset + i * 7) % list.length];
+            if (d?.strDrinkThumb) pushCandidate(d.strDrinkThumb, d.strDrink || 'Cocktail', 'TheCocktailDB');
+          }
+        }
+      }
+      return hits;
+    }
+
+    // Extract dish search terms for TheMealDB
+    const keywords: string[] = [];
+    for (const term of [
+      'pork',
+      'salmon',
+      'cod',
+      'fish',
+      'beef',
+      'chicken',
+      'duck',
+      'lamb',
+      'mushroom',
+      'carrot',
+      'salad',
+      'pasta',
+      'risotto',
+      'cake',
+      'tart',
+      'chocolate',
+      'caramel',
+      'lemon',
+    ]) {
+      if (text.includes(term)) keywords.push(term);
+    }
+
+    for (const kw of keywords.slice(0, 2)) {
+      if (hits.length >= limit) break;
+      const r = await fetch(
+        `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(kw)}`,
+      );
+      if (r.ok) {
+        const j = (await r.json()) as {
+          meals?: { strMeal?: string; strMealThumb?: string }[] | null;
+        };
+        const list = j.meals || [];
+        for (let i = 0; i < list.length && hits.length < limit; i++) {
+          const m = list[(levelOffset + i) % list.length];
+          if (m?.strMealThumb) pushCandidate(m.strMealThumb, m.strMeal || 'Plated Dish', 'TheMealDB');
+        }
+      }
+    }
+
+    if (hits.length < limit) {
+      const mealCat = /\b(dessert|flan|panna cotta|tart|cake|mousse|chocolate|custard)\b/.test(text)
+        ? 'Dessert'
+        : /\b(cod|fish|salmon|halibut|branzino|trout|tuna|seafood|scallop|shrimp)\b/.test(text)
+          ? 'Seafood'
+          : /\b(pork|belly|ribs)\b/.test(text)
+            ? 'Pork'
+            : /\b(beef|steak|short rib|brisket)\b/.test(text)
+              ? 'Beef'
+              : /\b(chicken|duck|poultry)\b/.test(text)
+                ? 'Chicken'
+                : /\b(pasta|gnocchi|noodle)\b/.test(text)
+                  ? 'Pasta'
+                  : String(recipe.course).toLowerCase().includes('snack')
+                    ? 'Starter'
+                    : String(recipe.course).toLowerCase().includes('counterpoint')
+                      ? 'Side'
+                      : 'Vegetarian';
+
+      const r = await fetch(
+        `https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(mealCat)}`,
+      );
+      if (r.ok) {
+        const j = (await r.json()) as {
+          meals?: { strMeal?: string; strMealThumb?: string }[] | null;
+        };
+        const list = j.meals || [];
+        for (let i = 0; i < list.length && hits.length < limit; i++) {
+          const m = list[(seedHash + levelOffset + i * 5) % list.length];
+          if (m?.strMealThumb) pushCandidate(m.strMealThumb, m.strMeal || mealCat, 'TheMealDB');
+        }
+      }
+    }
+  } catch {
+    // Ignore network errors and allow Wikimedia fallback
+  }
+
   return hits;
 }
 
@@ -304,10 +471,6 @@ async function searchWikimediaCommonsPhotos(
   }
 }
 
-/**
- * Primary B-tree category lookup fallback on Wikimedia Commons (`generator=categorymembers`)
- * that never depends on CirrusSearch and succeeds in ~50ms even during search busy periods.
- */
 async function fetchWikimediaCategoryPhotos(
   category: string,
   usedUrls: Set<string>,
@@ -320,7 +483,7 @@ async function fetchWikimediaCategoryPhotos(
     endpoint.searchParams.set('generator', 'categorymembers');
     endpoint.searchParams.set('gcmtitle', category);
     endpoint.searchParams.set('gcmtype', 'file');
-    endpoint.searchParams.set('gcmlimit', '30');
+    endpoint.searchParams.set('gcmlimit', '40');
     endpoint.searchParams.set('prop', 'imageinfo');
     endpoint.searchParams.set('iiprop', 'url|dimensions|mime|extmetadata');
     endpoint.searchParams.set('iiurlwidth', '640');
@@ -346,73 +509,18 @@ function inferCulinaryCategories(recipe: RecipeSpec): string[] {
     return ['Category:Cocktails', 'Category:Mixed_drinks'];
   }
   if (/\b(dessert|flan|panna cotta|tart|cake|mousse|chocolate|custard|ice cream)\b/.test(text)) {
-    return ['Category:Desserts', 'Category:Custards', 'Category:Pastries'];
+    return ['Category:Desserts', 'Category:Pastries'];
   }
   if (/\b(cod|fish|salmon|halibut|trout|tuna|seafood|scallop)\b/.test(text)) {
-    return ['Category:Fish_dishes', 'Category:Seafood_dishes', 'Category:Food_presentation'];
+    return ['Category:Fish_dishes', 'Category:Seafood_dishes'];
   }
   if (/\b(pork|belly|bacon|ham|ribs)\b/.test(text)) {
     return ['Category:Pork_dishes', 'Category:Food_presentation'];
   }
-  if (/\b(beef|steak|short rib|brisket)\b/.test(text)) {
-    return ['Category:Beef_dishes', 'Category:Food_presentation'];
-  }
-  if (/\b(chicken|duck|poultry)\b/.test(text)) {
-    return ['Category:Poultry_dishes', 'Category:Food_presentation'];
-  }
-  if (/\b(pasta|risotto|gnocchi|noodle)\b/.test(text)) {
-    return ['Category:Pasta_dishes', 'Category:Food_presentation'];
-  }
   if (/\b(salad|slaw|cucumber|greens|carrot|shishito|edamame|counterpoint|vegetable)\b/.test(text)) {
-    return ['Category:Salads', 'Category:Vegetable_dishes', 'Category:Food_presentation'];
+    return ['Category:Salads', 'Category:Vegetable_dishes'];
   }
-  return ['Category:Food_presentation', 'Category:Hors_d\'oeuvre', 'Category:Main_courses'];
-}
-
-function buildCulinaryPhotoQueries(recipe: RecipeSpec, level: PlatingLevel): string[] {
-  const cleanTitle = recipe.title
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\b(with|and|in|over|on|style|bistro|candlelit|make-ahead|quick)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const words = cleanTitle.split(' ').filter((w) => w.length > 2);
-  const coreDish = words.slice(0, 3).join(' ');
-  const mainIng =
-    typeof recipe.ingredients[0] === 'string'
-      ? recipe.ingredients[0]
-      : recipe.ingredients[0]?.item || coreDish;
-  const isDrink =
-    String(recipe.course).toLowerCase().includes('aperitif') ||
-    /\b(spritz|cocktail|mocktail|fizz|tonic|wine|tea)\b/i.test(recipe.title);
-  const isDessert = String(recipe.course).toLowerCase().includes('dessert');
-
-  if (isDrink) {
-    return [
-      `${coreDish} cocktail glass garnish`,
-      `spritz cocktail citrus glass`,
-      `aperitif drink ice herb garnish`,
-    ];
-  }
-  if (isDessert) {
-    return [
-      `${coreDish} dessert plated`,
-      level === 'Stretch' ? `fine dining dessert plating gourmet` : `${mainIng} dessert bowl`,
-      `french bistro dessert plate`,
-    ];
-  }
-
-  const styleCue =
-    level === 'Effortless'
-      ? 'bowl dish food'
-      : level === 'Elevated'
-        ? 'plated restaurant dish'
-        : 'fine dining gourmet plating';
-
-  return [
-    `${coreDish} ${styleCue}`,
-    `${coreDish} food`,
-    `${mainIng} ${isDessert ? 'dessert' : 'plated dish'}`,
-  ];
+  return ['Category:Food_presentation', 'Category:Main_courses'];
 }
 
 export async function populateDishTierVisuals(params: {
@@ -450,18 +558,17 @@ export async function populateDishTierVisuals(params: {
       }
       return { sourceKind: 'generated', modelUsed, count: 3 };
     } catch {
-      // Automatically degrade to $0 Wikimedia Commons real culinary photography if image quota is unavailable!
+      // Automatically degrade to $0 curated culinary photography if image quota is unavailable!
     }
   }
 
-  // 2. Zero-cost real culinary photography fallback (works with OR without an API key!)
-  const queries = buildCulinaryPhotoQueries(params.recipe, params.level);
-  const collected: CommonsImageHit[] = [];
-  for (const q of queries) {
-    if (collected.length >= 3) break;
-    const hits = await searchWikimediaCommonsPhotos(q, used, 3 - collected.length);
-    collected.push(...hits);
-  }
+  // 2. Zero-cost curated culinary photography (TheMealDB / TheCocktailDB -> Wikimedia Commons)
+  const collected: CommonsImageHit[] = await fetchCuratedFoodDbPhotos(
+    params.recipe,
+    params.level,
+    used,
+    3,
+  );
   if (collected.length < 3) {
     for (const cat of inferCulinaryCategories(params.recipe)) {
       if (collected.length >= 3) break;
@@ -525,9 +632,9 @@ export async function populateTablescapeVisuals(params: {
   }
 
   const tableQueries = [
-    'candlelight dinner table',
-    'wooden dining table tableware',
-    'restaurant table setting glasses',
+    'dinner table candles wine glasses',
+    'table setting plates napkins',
+    'restaurant dining table candles',
   ];
   const collected: CommonsImageHit[] = [];
   for (const tq of tableQueries) {
@@ -536,7 +643,7 @@ export async function populateTablescapeVisuals(params: {
     collected.push(...hits);
   }
   if (collected.length < 3) {
-    for (const cat of ['Category:Table_settings', 'Category:Dining_rooms', 'Category:Candles']) {
+    for (const cat of ['Category:Table_settings', 'Category:Restaurant_tables']) {
       if (collected.length >= 3) break;
       const catHits = await fetchWikimediaCategoryPhotos(cat, used, 3 - collected.length);
       collected.push(...catHits);

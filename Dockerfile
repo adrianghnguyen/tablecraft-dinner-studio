@@ -17,7 +17,7 @@ RUN printf '%s\n' \
   '  add_header X-Content-Type-Options "nosniff" always;' \
   '  add_header Referrer-Policy "strict-origin-when-cross-origin" always;' \
   '  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;' \
-  '  add_header Content-Security-Policy "default-src '\''self'\''; script-src '\''self'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; font-src '\''self'\'' https://fonts.gstatic.com data:; img-src '\''self'\'' data: blob: https:; connect-src '\''self'\'' https://generativelanguage.googleapis.com https://commons.wikimedia.org; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''none'\'';" always;' \
+  '  add_header Content-Security-Policy "default-src '\''self'\''; script-src '\''self'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; font-src '\''self'\'' https://fonts.gstatic.com data:; img-src '\''self'\'' data: blob: https:; connect-src '\''self'\'' https://generativelanguage.googleapis.com https://www.themealdb.com https://www.thecocktaildb.com https://commons.wikimedia.org; object-src '\''none'\''; base-uri '\''self'\''; form-action '\''none'\'';" always;' \
   '  location / {' \
   '    try_files $uri $uri/ /index.html;' \
   '  }' \
