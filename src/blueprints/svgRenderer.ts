@@ -149,14 +149,38 @@ export function renderChefSketchSvg(
   }
 
   let vesselSvg = '';
+  const glassStyle = d.glass_style || 'highball';
   if (vessel === 'glass' || view === 'side') {
-    vesselSvg = `
-      <line x1="28" y1="192" x2="292" y2="192" stroke="#8C7B6B" stroke-width="1" stroke-dasharray="4 3" />
-      <path d="M122 40 L132 152 Q135 165 160 165 Q185 165 188 152 L198 40 Z" fill="${theme.wellFill}" fill-opacity="0.72" stroke="#2A221C" stroke-width="1.8" stroke-linejoin="round" />
-      <ellipse cx="160" cy="40" rx="38" ry="7" fill="#FAF6F0" fill-opacity="0.86" stroke="#2A221C" stroke-width="1.4" />
-      <line x1="160" y1="165" x2="160" y2="188" stroke="#2A221C" stroke-width="2.2" />
-      <ellipse cx="160" cy="190" rx="30" ry="5" fill="#F3ECE1" stroke="#2A221C" stroke-width="1.5" />
-    `;
+    if (glassStyle === 'coupe') {
+      vesselSvg = `
+        <line x1="28" y1="194" x2="292" y2="194" stroke="#8C7B6B" stroke-width="1" stroke-dasharray="4 3" />
+        <path d="M98 58 Q104 118 160 120 Q216 118 222 58 Z" fill="${theme.wellFill}" fill-opacity="0.74" stroke="#2A221C" stroke-width="1.8" stroke-linejoin="round" />
+        <ellipse cx="160" cy="58" rx="62" ry="8" fill="#FAF6F0" fill-opacity="0.88" stroke="#2A221C" stroke-width="1.4" />
+        <line x1="160" y1="120" x2="160" y2="188" stroke="#2A221C" stroke-width="2.4" />
+        <ellipse cx="160" cy="191" rx="36" ry="5.5" fill="#F3ECE1" stroke="#2A221C" stroke-width="1.5" />
+      `;
+    } else if (glassStyle === 'rocks') {
+      vesselSvg = `
+        <line x1="28" y1="192" x2="292" y2="192" stroke="#8C7B6B" stroke-width="1" stroke-dasharray="4 3" />
+        <path d="M108 74 L116 176 Q118 184 160 184 Q202 184 204 176 L212 74 Z" fill="${theme.wellFill}" fill-opacity="0.74" stroke="#2A221C" stroke-width="1.9" />
+        <rect x="115" y="168" width="90" height="14" rx="4" fill="#E3EDF2" fill-opacity="0.75" stroke="#2A221C" stroke-width="1.1" />
+        <ellipse cx="160" cy="74" rx="52" ry="7" fill="#FAF6F0" fill-opacity="0.86" stroke="#2A221C" stroke-width="1.4" />
+      `;
+    } else if (glassStyle === 'carafe') {
+      vesselSvg = `
+        <line x1="28" y1="192" x2="292" y2="192" stroke="#8C7B6B" stroke-width="1" stroke-dasharray="4 3" />
+        <path d="M104 42 L114 82 Q92 126 102 178 Q106 186 134 186 Q162 186 166 178 Q176 126 154 82 L164 42 Z" fill="${theme.wellFill}" fill-opacity="0.72" stroke="#2A221C" stroke-width="1.8" />
+        <path d="M196 106 L202 178 Q204 185 224 185 Q244 185 246 178 L252 106 Z" fill="${theme.wellFill}" fill-opacity="0.74" stroke="#2A221C" stroke-width="1.6" />
+      `;
+    } else {
+      vesselSvg = `
+        <line x1="28" y1="192" x2="292" y2="192" stroke="#8C7B6B" stroke-width="1" stroke-dasharray="4 3" />
+        <path d="M122 40 L132 152 Q135 165 160 165 Q185 165 188 152 L198 40 Z" fill="${theme.wellFill}" fill-opacity="0.72" stroke="#2A221C" stroke-width="1.8" stroke-linejoin="round" />
+        <ellipse cx="160" cy="40" rx="38" ry="7" fill="#FAF6F0" fill-opacity="0.86" stroke="#2A221C" stroke-width="1.4" />
+        <line x1="160" y1="165" x2="160" y2="188" stroke="#2A221C" stroke-width="2.2" />
+        <ellipse cx="160" cy="190" rx="30" ry="5" fill="#F3ECE1" stroke="#2A221C" stroke-width="1.5" />
+      `;
+    }
   } else if (vessel === 'bowl') {
     vesselSvg = `
       <circle cx="162" cy="113" r="90" fill="rgba(42,34,28,0.08)" />
@@ -210,14 +234,64 @@ export function renderChefSketchSvg(
     if (kind === 'dots') {
       shapeParts.push(`
         <g${tf}>
-          <circle cx="${x - 14}" cy="${y - 15}" r="7" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
-          <circle cx="${x}" cy="${y}" r="5.2" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
-          <circle cx="${x + 11}" cy="${y + 15}" r="3.8" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
+          <circle cx="${x - 16}" cy="${y - 16}" r="7.5" fill="${fill}" fill-opacity="0.92" stroke="${strokeCol}" stroke-width="${sw}" />
+          <circle cx="${x - 1}" cy="${y - 2}" r="5.5" fill="${fill}" fill-opacity="0.92" stroke="${strokeCol}" stroke-width="${sw}" />
+          <circle cx="${x + 11}" cy="${y + 11}" r="3.8" fill="${fill}" fill-opacity="0.92" stroke="${strokeCol}" stroke-width="${sw}" />
+          <circle cx="${x + 20}" cy="${y + 21}" r="2.4" fill="${fill}" fill-opacity="0.92" stroke="${strokeCol}" stroke-width="1" />
         </g>
       `);
-    } else if (kind === 'crescent') {
+    } else if (kind === 'shingle') {
       shapeParts.push(`
-        <path d="M${x - rx} ${y + ry * 0.45} Q${x - rx * 0.35} ${y - ry * 1.15} ${x + rx} ${y - ry * 0.15} Q${x + rx * 0.15} ${y - ry * 0.15} ${x - rx * 0.62} ${y + ry * 0.72} Z" fill="${fill}" fill-opacity="0.82" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"${tf} />
+        <g${tf}>
+          ${[-1.2, -0.4, 0.4, 1.2]
+            .map(
+              (step, sIdx) => `
+            <rect x="${x + step * (rx * 0.42) - rx * 0.45}" y="${y - step * (ry * 0.22) - ry * 0.45}" width="${rx * 0.92}" height="${ry * 0.88}" rx="8" fill="${fill}" fill-opacity="${0.76 + sIdx * 0.06}" stroke="${strokeCol}" stroke-width="${sw}" transform="rotate(-18 ${x + step * (rx * 0.42)} ${y - step * (ry * 0.22)})" />
+          `,
+            )
+            .join('')}
+        </g>
+      `);
+    } else if (kind === 'swoosh' || kind === 'crescent') {
+      shapeParts.push(`
+        <path d="M${x - rx} ${y + ry * 0.5} C${x - rx * 0.85} ${y - ry * 1.1}, ${x + rx * 0.35} ${y - ry * 1.05}, ${x + rx * 1.05} ${y - ry * 0.25} C${x + rx * 0.35} ${y - ry * 0.45}, ${x - rx * 0.3} ${y - ry * 0.1}, ${x - rx * 0.55} ${y + ry * 0.78} Q${x - rx * 0.88} ${y + ry * 0.82} ${x - rx} ${y + ry * 0.5} Z" fill="${fill}" fill-opacity="0.86" stroke="${strokeCol}" stroke-width="${sw}" stroke-linejoin="round"${tf} />
+      `);
+    } else if (kind === 'ring_stack') {
+      shapeParts.push(`
+        <g${tf}>
+          <ellipse cx="${x}" cy="${y + 12}" rx="${rx * 0.82}" ry="${ry * 0.52}" fill="${fill}" fill-opacity="0.72" stroke="${strokeCol}" stroke-width="${sw}" />
+          <rect x="${x - rx * 0.82}" y="${y - 10}" width="${rx * 1.64}" height="22" rx="5" fill="${fill}" fill-opacity="0.88" stroke="${strokeCol}" stroke-width="${sw}" />
+          <ellipse cx="${x}" cy="${y - 10}" rx="${rx * 0.82}" ry="${ry * 0.52}" fill="${fill}" fill-opacity="0.98" stroke="${strokeCol}" stroke-width="${sw}" />
+        </g>
+      `);
+    } else if (kind === 'mirror_pool') {
+      shapeParts.push(`
+        <g${tf}>
+          <ellipse cx="${x}" cy="${y}" rx="${rx * 1.18}" ry="${ry * 1.18}" fill="${fill}" fill-opacity="0.58" stroke="${strokeCol}" stroke-width="${sw}" />
+          <circle cx="${x - rx * 0.5}" cy="${y - ry * 0.3}" r="3.2" fill="#5A8F49" fill-opacity="0.88" />
+          <circle cx="${x + rx * 0.48}" cy="${y + ry * 0.35}" r="2.6" fill="#5A8F49" fill-opacity="0.88" />
+          <circle cx="${x + rx * 0.32}" cy="${y - ry * 0.44}" r="2.1" fill="#5A8F49" fill-opacity="0.88" />
+        </g>
+      `);
+    } else if (kind === 'rosette') {
+      shapeParts.push(`
+        <g${tf}>
+          ${[0, 60, 120, 180, 240, 300]
+            .map(
+              (deg) =>
+                `<ellipse cx="${x}" cy="${y - ry * 0.45}" rx="${rx * 0.38}" ry="${ry * 0.62}" fill="${fill}" fill-opacity="0.84" stroke="${strokeCol}" stroke-width="1.1" transform="rotate(${deg} ${x} ${y})" />`,
+            )
+            .join('')}
+          <circle cx="${x}" cy="${y}" r="${Math.min(rx, ry) * 0.32}" fill="${fill}" stroke="${strokeCol}" stroke-width="${sw}" />
+        </g>
+      `);
+    } else if (kind === 'trio') {
+      shapeParts.push(`
+        <g${tf}>
+          <ellipse cx="${x - rx * 0.95}" cy="${y}" rx="${rx * 0.38}" ry="${ry * 0.58}" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
+          <ellipse cx="${x}" cy="${y}" rx="${rx * 0.38}" ry="${ry * 0.58}" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
+          <ellipse cx="${x + rx * 0.95}" cy="${y}" rx="${rx * 0.38}" ry="${ry * 0.58}" fill="${fill}" fill-opacity="0.9" stroke="${strokeCol}" stroke-width="${sw}" />
+        </g>
       `);
     } else if (kind === 'lean') {
       shapeParts.push(`
@@ -229,21 +303,21 @@ export function renderChefSketchSvg(
     } else if (kind === 'mound') {
       shapeParts.push(`
         <g${tf}>
-          <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="0.74" stroke="${strokeCol}" stroke-width="${sw}" />
-          <ellipse cx="${x - rx * 0.12}" cy="${y - ry * 0.14}" rx="${rx * 0.66}" ry="${ry * 0.62}" fill="${fill}" fill-opacity="0.92" stroke="${strokeCol}" stroke-width="0.9" stroke-dasharray="3 2" />
+          <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="0.76" stroke="${strokeCol}" stroke-width="${sw}" />
+          <ellipse cx="${x - rx * 0.12}" cy="${y - ry * 0.14}" rx="${rx * 0.66}" ry="${ry * 0.62}" fill="${fill}" fill-opacity="0.94" stroke="${strokeCol}" stroke-width="0.9" stroke-dasharray="3 2" />
         </g>
       `);
     } else if (kind === 'sauce') {
       shapeParts.push(`
-        <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="0.52" stroke="${strokeCol}" stroke-width="${sw}" stroke-dasharray="5 3"${tf} />
+        <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="0.54" stroke="${strokeCol}" stroke-width="${sw}" stroke-dasharray="5 3"${tf} />
       `);
     } else if (kind === 'scatter') {
       shapeParts.push(`
         <g${tf} fill="${fill}" stroke="${strokeCol}" stroke-width="0.9">
-          <circle cx="${x - 11}" cy="${y - 5}" r="3.6" />
-          <circle cx="${x + 5}" cy="${y - 9}" r="2.9" />
-          <circle cx="${x + 13}" cy="${y + 3}" r="3.3" />
-          <circle cx="${x - 5}" cy="${y + 8}" r="2.8" />
+          <circle cx="${x - 12}" cy="${y - 6}" r="3.6" />
+          <circle cx="${x + 5}" cy="${y - 10}" r="2.9" />
+          <circle cx="${x + 14}" cy="${y + 4}" r="3.3" />
+          <circle cx="${x - 5}" cy="${y + 9}" r="2.8" />
           <circle cx="${x + 1}" cy="${y - 1}" r="2.4" />
         </g>
       `);
@@ -263,11 +337,28 @@ export function renderChefSketchSvg(
         <path d="M${x - rx} ${y} Q${x} ${y - ry} ${x + rx} ${y}" fill="none" stroke="${fill}" stroke-width="6" stroke-linecap="round" opacity="0.82"${tf} />
       `);
     } else if (kind === 'glass_fill') {
-      shapeParts.push(`
-        <path d="M126 66 L133 151 Q136 162 160 162 Q184 162 187 151 L194 66 Z" fill="${fill}" fill-opacity="0.62" stroke="#2A221C" stroke-width="1.2" />
-        <rect x="141" y="88" width="16" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.68" stroke="#2A221C" stroke-width="0.85" transform="rotate(-12 149 96)" />
-        <rect x="160" y="114" width="16" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.68" stroke="#2A221C" stroke-width="0.85" transform="rotate(14 168 122)" />
-      `);
+      if (glassStyle === 'coupe') {
+        shapeParts.push(`
+          <path d="M106 72 Q112 114 160 116 Q208 114 214 72 Z" fill="${fill}" fill-opacity="0.68" stroke="#2A221C" stroke-width="1.2" />
+          <ellipse cx="160" cy="72" rx="53" ry="5" fill="#FFF8EE" fill-opacity="0.65" />
+        `);
+      } else if (glassStyle === 'rocks') {
+        shapeParts.push(`
+          <path d="M113 102 L117 166 L203 166 L207 102 Z" fill="${fill}" fill-opacity="0.66" stroke="#2A221C" stroke-width="1.2" />
+          <circle cx="160" cy="132" r="24" fill="#FFFFFF" fill-opacity="0.62" stroke="#2A221C" stroke-width="1" />
+        `);
+      } else if (glassStyle === 'carafe') {
+        shapeParts.push(`
+          <path d="M105 98 Q95 134 103 176 Q108 183 134 183 Q160 183 165 176 Q173 134 163 98 Z" fill="${fill}" fill-opacity="0.66" stroke="#2A221C" stroke-width="1.1" />
+          <path d="M199 128 L203 176 Q205 182 224 182 Q243 182 245 176 L249 128 Z" fill="${fill}" fill-opacity="0.62" stroke="#2A221C" stroke-width="1.1" />
+        `);
+      } else {
+        shapeParts.push(`
+          <path d="M126 66 L133 151 Q136 162 160 162 Q184 162 187 151 L194 66 Z" fill="${fill}" fill-opacity="0.64" stroke="#2A221C" stroke-width="1.2" />
+          <rect x="141" y="88" width="16" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.68" stroke="#2A221C" stroke-width="0.85" transform="rotate(-12 149 96)" />
+          <rect x="160" y="114" width="16" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.68" stroke="#2A221C" stroke-width="0.85" transform="rotate(14 168 122)" />
+        `);
+      }
     } else {
       shapeParts.push(`
         <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="0.86" stroke="${strokeCol}" stroke-width="${sw}"${tf} />
@@ -422,19 +513,41 @@ export function buildDefaultDishMatrix(
     nonStructuralIngs[nonStructuralIngs.length - 1] ||
     'Fresh Finish';
 
+  const combinedText = `${titleLow} ${ingNames.join(' ').toLowerCase()}`;
   const heroColor = isDrink
-    ? '#E89B54'
+    ? /\b(hibiscus|campari|aperol|berry|pomegranate|rose|negroni)\b/.test(combinedText)
+      ? '#C84B42'
+      : /\b(matcha|herb|cucumber|lime|mint|basil)\b/.test(combinedText)
+        ? '#5F9E5A'
+        : '#E69A4C'
+    : /\b(carrot|squash|sweet potato|mango|orange|saffron|apricot|peach)\b/.test(combinedText)
+      ? '#D97236'
+      : /\b(shishito|arugula|edamame|broccolini|asparagus|matcha|cucumber|kale|green|herb)\b/.test(combinedText)
+        ? '#558B4E'
+        : /\b(cod|halibut|scallop|burrata|ricotta|flan|panna cotta|polenta|cauliflower|tofu)\b/.test(combinedText)
+          ? '#E6CFA8'
+          : /\b(beet|tomato|radicchio|tuna|berry|cherry)\b/.test(combinedText)
+            ? '#B54442'
+            : isDessert
+              ? '#6E412B'
+              : '#A85532';
+  const sauceColor = /\b(tahini|yogurt|creme|cream|ricotta|coconut|condensed milk)\b/.test(combinedText)
+    ? '#EFE3CC'
+    : /\b(pesto|chimichurri|herb oil|salsa verde|matcha)\b/.test(combinedText)
+      ? '#6B9E5B'
+      : isDessert
+        ? '#C8843E'
+        : '#D49B58';
+  const garnishColor = /\b(sesame|black sesame|espresso|nori|truffle)\b/.test(combinedText)
+    ? '#3B322C'
     : isDessert
-      ? '#8E5438'
-      : courseLow.includes('counterpoint') || courseLow.includes('salad')
-        ? '#6FA063'
-        : '#C2673E';
-  const sauceColor = isDrink ? '#F4C96B' : isDessert ? '#D69E5C' : '#D9A76A';
-  const garnishColor = isDessert ? '#C85A48' : '#4E7D52';
+      ? '#C85A48'
+      : '#467B4B';
   const vesselLabel = VESSEL_THEMES[preferredPalette]?.label || 'Warm Matte Cream Stoneware';
 
   if (isDrink) {
     const mkGlass = (
+      glassStyle: NonNullable<SketchDiagram['glass_style']>,
       title: string,
       summary: string,
       rimCue: string,
@@ -446,7 +559,14 @@ export function buildDefaultDishMatrix(
     ): PlatingVariation => ({
       title,
       summary,
-      vessel: 'Chilled stemmed glass or highball (frosted 15m in freezer)',
+      vessel:
+        glassStyle === 'coupe'
+          ? 'Chilled stemmed coupe glass (frosted 15m in freezer)'
+          : glassStyle === 'rocks'
+            ? 'Heavy-base rocks tumbler over large clear cube'
+            : glassStyle === 'carafe'
+              ? 'Chilled glass carafe with low bistro tumblers'
+              : 'Chilled highball or stemmed spritz glass',
       tools,
       steps,
       tip_title: tip ? 'Bar Pass Cue' : undefined,
@@ -455,6 +575,7 @@ export function buildDefaultDishMatrix(
       sketch_diagram: {
         vessel_shape: 'glass',
         view: 'side',
+        glass_style: glassStyle,
         vessel_color: 'clear_glass',
         rim_note: rimCue,
         elements: [
@@ -463,12 +584,12 @@ export function buildDefaultDishMatrix(
             label: heroLabel,
             clock: 'Base pour',
             kind: 'glass_fill',
-            x: 160,
-            y: 120,
+            x: glassStyle === 'carafe' ? 134 : 160,
+            y: glassStyle === 'coupe' ? 92 : 126,
             color: heroColor,
-            pin_x: 158,
-            pin_y: 124,
-            note: 'Pour chilled over large clear ice so dilution stays slow.',
+            pin_x: glassStyle === 'carafe' ? 134 : 158,
+            pin_y: glassStyle === 'coupe' ? 94 : 132,
+            note: 'Pour chilled over clear ice so dilution stays slow.',
           },
           {
             pin: 2,
@@ -493,41 +614,44 @@ export function buildDefaultDishMatrix(
         time_per_plate: '~25s / glass',
         variations: {
           A: mkGlass(
-            'Chilled Pour & Expressed Peel',
+            'highball',
+            'Chilled Highball & Expressed Peel',
             'Crisp, unhurried bistro pour over clear ice with expressed citrus peel on the rim.',
-            'Side elevation · Chilled glass with expressed peel',
-            188,
-            44,
+            'Side elevation · Chilled highball with expressed peel',
+            192,
+            42,
             'Jigger, bar spoon, vegetable peeler',
             [
-              'Fill chilled glasses with fresh ice cubes.',
+              'Fill chilled highball glasses with fresh ice cubes.',
               'Pour base and top gently with sparkling mixer.',
               'Express citrus peel over top and rest on rim.',
             ],
           ),
           B: mkGlass(
+            'carafe',
             'Pitcher Carafe & Table Pour',
             'Pre-batched chilled carafe set on a linen coaster so guests top their own glasses.',
-            'Side elevation · Self-serve chilled carafe pour',
-            134,
-            46,
+            'Side elevation · Self-serve chilled carafe + tumbler',
+            238,
+            106,
             'Glass carafe, ice bucket, tongs',
             [
               'Batch base in glass carafe 30 minutes ahead.',
-              'Stage iced glasses with herb sprig already tucked in.',
+              'Stage tumblers with herb sprig already tucked in.',
               'Top with bubbles tableside as guests arrive.',
             ],
           ),
           C: mkGlass(
-            'Crisp Citrus Wheel Float',
-            'Thin citrus wheel resting horizontally over ice for clean fragrance on every sip.',
-            'Side elevation · Horizontal citrus wheel float',
+            'rocks',
+            'Low Tumbler & Citrus Wheel Float',
+            'Relaxed rocks glass over ice with a thin citrus wheel floating cleanly on top.',
+            'Side elevation · Low bistro rocks glass with citrus wheel',
             160,
-            56,
+            82,
             'Sharp paring knife, bar spoon',
             [
               'Slice thin, even 3mm citrus wheels ahead.',
-              'Pour chilled drink over ice to 2cm below rim.',
+              'Pour chilled drink over ice in heavy-bottomed tumblers.',
               'Float citrus wheel flat on top.',
             ],
           ),
@@ -537,6 +661,7 @@ export function buildDefaultDishMatrix(
         time_per_plate: '~45s / glass',
         variations: {
           A: mkGlass(
+            'highball',
             'Two-Tone Layered Strata & Herb Plume',
             'Distinct botanical base layer topped gently over a spoon back for a sunset gradient.',
             'Side elevation · Layered horizontal gradient pour',
@@ -551,28 +676,30 @@ export function buildDefaultDishMatrix(
             'Clapping herbs gently between palms releases volatile aromatics without bruising.',
           ),
           B: mkGlass(
-            'Half-Salt / Citrus Sugar Rim',
-            'Delicate half-rimmed glass leaving guests a choice of salted or clean sips.',
-            'Side elevation · Asymmetric half-seasoned rim',
-            132,
-            40,
+            'coupe',
+            'Stemmed Coupe & Half-Seasoned Rim',
+            'Delicate half-rimmed coupe leaving guests a choice of salted or clean sips.',
+            'Side elevation · Frosted coupe with asymmetric rim',
+            108,
+            56,
             'Small saucer, citrus wedge',
             [
-              'Swipe only the outer half of each glass rim with citrus.',
+              'Swipe only the outer half of each coupe rim with citrus.',
               'Dip lightly in flaky salt or aromatic sugar.',
-              'Pour carefully down center without disturbing the rim.',
+              'Strain chilled drink cleanly into center.',
             ],
           ),
           C: mkGlass(
-            'Long Ribbon Twist Spiral',
-            'Channel-knife citrus ribbon draped inside the glass wall from rim to base.',
-            'Side elevation · Interior citrus ribbon spiral',
-            174,
-            64,
+            'rocks',
+            'Crystal Sphere & Long Ribbon Twist',
+            'Channel-knife citrus ribbon draped around a single oversized cube in a rocks glass.',
+            'Side elevation · Rocks tumbler with interior citrus spiral',
+            196,
+            78,
             'Channel knife or Y-peeler',
             [
               'Curl citrus strip around a bar spoon handle ahead.',
-              'Drape spiral inside chilled glass before adding ice.',
+              'Set single large cube into rocks glass and drape spiral.',
               'Pour chilled mix smoothly to anchor the ribbon.',
             ],
           ),
@@ -582,38 +709,41 @@ export function buildDefaultDishMatrix(
         time_per_plate: '~90s / glass',
         variations: {
           A: mkGlass(
-            'Aromatic Ice Sphere & tableside Spritz',
-            'Herb-frozen clear cube with tableside sparkling pour and atomizer mist.',
-            'Side elevation · Botanical ice block & tableside pour',
+            'rocks',
+            'Botanical Ice Sphere & Tableside Spritz',
+            'Herb-frozen clear sphere with tableside sparkling pour and expressed oil mist.',
+            'Side elevation · Botanical ice sphere in rocks glass',
             160,
-            42,
-            'Large cube mold (frozen D-1), bar spoon',
+            76,
+            'Large sphere mold (frozen D-1), bar spoon',
             [
-              'Freeze herb leaf inside large ice cubes the night before.',
-              'Set one crystal block into each chilled coupe or rocks glass.',
+              'Freeze herb leaf inside large ice molds the night before.',
+              'Set one crystal sphere into each chilled rocks glass.',
               'Pour chilled base tableside right as guests take seats.',
             ],
-            'Freeze boiled water in silicone molds D-1 for clearer, slower-melting cubes.',
+            'Freeze boiled water in silicone molds D-1 for clearer, slower-melting ice.',
           ),
           B: mkGlass(
+            'highball',
             'Dehydrated Citrus & Skewer Bridge',
-            'Crisp oven-dried citrus wheel clipped cleanly to the glass edge.',
+            'Crisp oven-dried citrus wheel clipped cleanly to a tall highball edge.',
             'Side elevation · Clipped botanical wheel garnish',
-            192,
+            194,
             38,
             'Mini wooden clip or cocktail pick',
             [
               'Dry thin citrus slices at 200°F during D-1 prep.',
-              'Build layered drink over fresh ice.',
+              'Build layered drink over fresh ice columns.',
               'Clip dried wheel + fresh herb tip onto rim.',
             ],
           ),
           C: mkGlass(
-            'Three-Band Coupe Presentation',
-            'Chilled coupe with clear base, aromatic float, and micro-blossom finish.',
+            'coupe',
+            'Three-Band Stemmed Coupe Presentation',
+            'Frosted coupe with clear base, aromatic float, and micro-blossom center.',
             'Side elevation · Stratified stemmed coupe',
             160,
-            44,
+            56,
             'Cocktail shaker, fine mesh strainer',
             [
               'Hard-shake base with ice and double-strain into coupe.',
@@ -837,12 +967,12 @@ export function buildDefaultDishMatrix(
       variations: {
         A: mkPlate(
           baseVessel,
-          'Off-Center Crescent & Negative Space',
-          'Spoon-back sauce crescent at 8 o’clock with off-center hero leaving 40% calm ceramic space.',
+          'Off-Center Swoosh & Negative Space',
+          'Spoon-back sauce swoosh at 8 o’clock with off-center hero leaving 40% calm ceramic space.',
           'Overhead · Off-center 7–8 o’clock anchor + 40% negative space',
           'Round soup spoon, tongs, damp rim towel',
           [
-            `Drop 1 tbsp ${secLabel} at 9 o’clock and drag a crisp crescent.`,
+            `Drop 1 tbsp ${secLabel} at 9 o’clock and drag a crisp swoosh.`,
             `Anchor ${heroLabel} off-center at 4–5 o’clock leaning inward.`,
             `Crown with ${garnishLabel} leaving upper-right ceramic bare.`,
           ],
@@ -851,7 +981,7 @@ export function buildDefaultDishMatrix(
               pin: 1,
               label: secLabel,
               clock: '8–11 o’clock',
-              kind: 'crescent',
+              kind: 'swoosh',
               x: 132,
               y: 106,
               rx: 42,
@@ -866,7 +996,13 @@ export function buildDefaultDishMatrix(
               pin: 2,
               label: heroLabel,
               clock: '4–5 o’clock',
-              kind: 'lean',
+              kind: isDessert
+                ? 'ring_stack'
+                : courseLow.includes('snack')
+                  ? 'trio'
+                  : courseLow.includes('counterpoint')
+                    ? 'rosette'
+                    : 'shingle',
               x: 176,
               y: 124,
               rx: 32,
@@ -909,7 +1045,7 @@ export function buildDefaultDishMatrix(
               pin: 1,
               label: heroLabel,
               clock: '8 → 2 axis',
-              kind: 'lean',
+              kind: 'shingle',
               x: 156,
               y: 112,
               rx: 46,
@@ -964,11 +1100,11 @@ export function buildDefaultDishMatrix(
               pin: 1,
               label: secLabel,
               clock: 'Well mirror',
-              kind: 'sauce',
+              kind: 'mirror_pool',
               x: 160,
               y: 110,
-              rx: 56,
-              ry: 56,
+              rx: 48,
+              ry: 48,
               color: sauceColor,
               pin_x: 114,
               pin_y: 132,
@@ -978,7 +1114,7 @@ export function buildDefaultDishMatrix(
               pin: 2,
               label: heroLabel,
               clock: 'Center island',
-              kind: 'hero',
+              kind: isDessert ? 'rosette' : 'hero',
               x: 160,
               y: 108,
               rx: 30,
@@ -1012,12 +1148,12 @@ export function buildDefaultDishMatrix(
         A: mkPlate(
           baseVessel,
           'Architectural Off-Center Stack & Trio Dots',
-          'Tight vertical cylinder at 7 o’clock balanced by 3 graduated sauce pearls and airy herb canopy.',
-          'Overhead · Architectural 7 o’clock stack + 3 graduated dots',
+          'Tight vertical cylinder at 7 o’clock balanced by graduated sauce pearls and airy herb canopy.',
+          'Overhead · Architectural 7 o’clock ring-molded stack + graduated dots',
           '3-inch ring mold (or trimmed clean tin can), small spoon, tweezers/chopsticks',
           [
             `Pack or stack ${heroLabel} gently at 7 o’clock for crisp vertical wall.`,
-            `Place 3 graduated pearls of ${secLabel} curving toward 2 o’clock.`,
+            `Place graduated pearls of ${secLabel} curving toward 2 o’clock.`,
             `Perch ${garnishLabel} delicately atop the stack with chopsticks.`,
           ],
           [
@@ -1025,7 +1161,7 @@ export function buildDefaultDishMatrix(
               pin: 1,
               label: heroLabel,
               clock: '7 o’clock',
-              kind: 'mound',
+              kind: 'ring_stack',
               x: 136,
               y: 126,
               rx: 28,

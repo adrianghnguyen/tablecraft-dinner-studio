@@ -29,7 +29,13 @@ export type SketchElementKind =
   | 'garnish'
   | 'scatter'
   | 'side'
-  | 'glass_fill';
+  | 'glass_fill'
+  | 'shingle'
+  | 'swoosh'
+  | 'ring_stack'
+  | 'mirror_pool'
+  | 'rosette'
+  | 'trio';
 
 export type VesselPaletteKey =
   | 'warm_cream'
@@ -58,10 +64,21 @@ export interface SketchElement {
 export interface SketchDiagram {
   vessel_shape: VesselShape;
   view?: SketchView;
+  glass_style?: 'highball' | 'coupe' | 'rocks' | 'carafe';
   vessel_color?: VesselPaletteKey;
   rim_note?: string;
   axis_deg?: number;
   elements: SketchElement[];
+}
+
+export interface MenuProposal {
+  id: string;
+  direction_badge: string;
+  title: string;
+  subtitle: string;
+  why_it_works: string;
+  make_ahead_summary: string;
+  recipes: RecipeSpec[];
 }
 
 export interface TablescapeBlueprint {

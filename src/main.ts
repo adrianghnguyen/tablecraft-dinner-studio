@@ -24,7 +24,10 @@ import {
   saveKitchenProfile,
 } from './state/store';
 import { compileDinnerPlan, slugDash } from './compiler/compileDinnerPlan';
-import { getCatalogDishById } from './catalog/curatedMenus';
+import {
+  DEFAULT_TABLESCAPE_OPTIONS,
+  getCatalogDishById,
+} from './catalog/curatedMenus';
 import {
   VESSEL_THEMES,
   buildDefaultDishMatrix,
@@ -47,11 +50,24 @@ import {
   generateCustomPlatingMatrixWithGemini,
   generateMenuWithGemini,
   hasAiStudioKey,
+  proposeMenusOffline,
+  proposeMenusWithGemini,
   saveAiStudioKey,
   scorePlatingPhotoWithDecisions,
   setPreferredFreeModel,
   verifyFreeTierConnection,
 } from './ai/geminiFreeTier';
+import {
+  populateAllStage2Visuals,
+  populateDishTierVisuals,
+  populateTablescapeVisuals,
+} from './ai/visualPlatingEngine';
+import {
+  dishVisualKey,
+  getVisualAsset,
+  hasAnyProjectVisuals,
+  hydrateVisualStore,
+} from './state/visualStore';
 import { renderStage1View } from './ui/stage1View';
 import { renderStage2View } from './ui/stage2View';
 import { computeBudgetRollup, renderStage3View } from './ui/stage3View';
@@ -333,6 +349,49 @@ function setupTimerInterval(): void {
   }, 1000);
 }
 
+async function runStage2VisualHydration(opts: {
+  preferWebPhotosOnly?: boolean;
+  forceRefresh?: boolean;
+} = {}): Promise<void> {
+  if (aiBusyLabel) return;
+  aiBusyLabel = opts.preferWebPhotosOnly
+    ? 'Loading real culinary photos...'
+    : hasAiStudioKey()
+      ? 'Generating distinct A / B / C plating photos...'
+      : 'Loading distinct culinary plating photos...';
+  renderApp();
+  try {
+    const res = await populateAllStage2Visuals({
+      projectId: project.id,
+      recipes: project.recipes,
+      activeLevels: project.activeMatrixTab,
+      tablescapeOptions: DEFAULT_TABLESCAPE_OPTIONS,
+      guests: project.guests,
+      vesselPalette: project.vesselPalette,
+      exclusions: project.exclusions,
+      preferWebPhotosOnly: opts.preferWebPhotosOnly,
+      forceRefresh: opts.forceRefresh,
+      onProgress: (status) => {
+        aiBusyLabel = status;
+        renderApp();
+      },
+    });
+    const total = res.generatedCount + res.webPhotoCount;
+    if (total > 0) {
+      showToast(
+        res.generatedCount > 0
+          ? `Loaded ${res.generatedCount} AI plating visuals${res.webPhotoCount ? ` + ${res.webPhotoCount} real photos` : ''}!`
+          : `Loaded ${res.webPhotoCount} distinct culinary plating photos!`,
+      );
+    }
+  } catch (err) {
+    showToast(formatFriendlyGeminiError(err));
+  } finally {
+    aiBusyLabel = null;
+    renderApp();
+  }
+}
+
 async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> {
   const action = target.dataset.action;
   if (!action) return;
@@ -354,6 +413,15 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
             document.documentElement.scrollTop = 0;
           } catch {
             // ignore in headless test environments
+          }
+          if (
+            st === 2 &&
+            !hasAnyProjectVisuals(
+              project.id,
+              project.recipes.map((r) => r.id),
+            )
+          ) {
+            void runStage2VisualHydration();
           }
         }
       }
@@ -501,6 +569,109 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       if (dishId && level) {
         project.activeMatrixTab[dishId] = level;
         persistAndRender();
+        const rec = project.recipes.find((r) => r.id === dishId);
+        const alreadyLoaded = (['A', 'B', 'C'] as const).some((v) =>
+          Boolean(getVisualAsset(dishVisualKey(project.id, dishId, level, v))),
+        );
+        if (rec && !alreadyLoaded && !aiBusyLabel && !navigator.userAgent.includes('jsdom')) {
+          aiBusyLabel = `Loading ${level} A / B / C visuals for ${rec.short_title || rec.title}...`;
+          renderApp();
+          try {
+            await populateDishTierVisuals({
+              projectId: project.id,
+              recipe: rec,
+              level,
+              vesselPalette: project.vesselPalette,
+              exclusions: project.exclusions,
+            });
+          } finally {
+            aiBusyLabel = null;
+            renderApp();
+          }
+        }
+      }
+      break;
+    }
+    case 'toggle-stage2-card-view': {
+      ev.stopPropagation();
+      const cardKey = target.dataset.card || '';
+      if (cardKey) {
+        if (!project.runtime.stage2CardViewMode) {
+          project.runtime.stage2CardViewMode = {};
+        }
+        const cur = project.runtime.stage2CardViewMode[cardKey] || 'photo';
+        project.runtime.stage2CardViewMode[cardKey] = cur === 'photo' ? 'map' : 'photo';
+        persistAndRender();
+      }
+      break;
+    }
+    case 'populate-all-visuals': {
+      if (!hasAiStudioKey()) {
+        activeModal = 'ai_setup';
+        renderApp();
+        break;
+      }
+      await runStage2VisualHydration({ forceRefresh: true });
+      break;
+    }
+    case 'populate-web-visuals': {
+      await runStage2VisualHydration({ preferWebPhotosOnly: true, forceRefresh: true });
+      break;
+    }
+    case 'populate-tablescape-visuals': {
+      if (aiBusyLabel) break;
+      aiBusyLabel = 'Refreshing A / B / C tablescape visuals...';
+      renderApp();
+      try {
+        const res = await populateTablescapeVisuals({
+          projectId: project.id,
+          options: DEFAULT_TABLESCAPE_OPTIONS,
+          guests: project.guests,
+          vesselPalette: project.vesselPalette,
+        });
+        showToast(
+          res.sourceKind === 'generated'
+            ? `Generated 3 distinct tablescape photos (${res.modelUsed})!`
+            : `Loaded ${res.count} distinct tablescape photos!`,
+        );
+      } catch (err) {
+        showToast(formatFriendlyGeminiError(err));
+      } finally {
+        aiBusyLabel = null;
+        renderApp();
+      }
+      break;
+    }
+    case 'populate-dish-tier-visuals': {
+      ev.stopPropagation();
+      if (aiBusyLabel) break;
+      const dishId = target.dataset.dish || '';
+      const rec = project.recipes.find((r) => r.id === dishId);
+      if (!rec) break;
+      const level =
+        (target.dataset.level as PlatingLevel) ||
+        project.activeMatrixTab[dishId] ||
+        'Elevated';
+      aiBusyLabel = `Creating ${level} A / B / C visuals for ${rec.short_title || rec.title}...`;
+      renderApp();
+      try {
+        const res = await populateDishTierVisuals({
+          projectId: project.id,
+          recipe: rec,
+          level,
+          vesselPalette: project.vesselPalette,
+          exclusions: project.exclusions,
+        });
+        showToast(
+          res.sourceKind === 'generated'
+            ? `Generated 3 distinct ${level} plating photos (${res.modelUsed})!`
+            : `Loaded ${res.count} distinct ${level} culinary photos!`,
+        );
+      } catch (err) {
+        showToast(formatFriendlyGeminiError(err));
+      } finally {
+        aiBusyLabel = null;
+        renderApp();
       }
       break;
     }
@@ -540,14 +711,33 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       if (rec) {
         const matrix = rec.matrix || buildDefaultDishMatrix(rec, project.vesselPalette);
         const cell = matrix[level].variations[variant];
-        zoomTitle = `${rec.title} — ${level} (${cell.title})`;
-        zoomSvgHtml = renderChefSketchSvg(
+        const asset = getVisualAsset(dishVisualKey(project.id, rec.id, level, variant));
+        const pick = project.platingPicks[rec.id];
+        const customImg =
+          pick?.level === level && pick?.variant === variant
+            ? pick.custom_image_data
+            : undefined;
+        const photoUrl = customImg || asset?.imageUrl;
+        zoomTitle = `${rec.title} — ${level} Variation ${variant} (${cell.title})`;
+        const svgHtml = renderChefSketchSvg(
           cell.sketch_diagram,
           zoomTitle,
           null,
           rec.id,
           project.vesselPalette,
         );
+        zoomSvgHtml = photoUrl
+          ? `<div class="grid grid-2" style="padding:8px;gap:10px;">
+              <div>
+                <div class="eyebrow" style="margin-bottom:4px;">Visual Plating Inspiration</div>
+                <img src="${photoUrl}" alt="${esc(zoomTitle)}" style="display:block;width:100%;border-radius:8px;aspect-ratio:16/11;object-fit:cover;" />
+              </div>
+              <div>
+                <div class="eyebrow" style="margin-bottom:4px;">Numbered Chef Placement Map</div>
+                ${svgHtml}
+              </div>
+            </div>`
+          : svgHtml;
         activeModal = 'blueprint_zoom';
         renderApp();
       }
@@ -973,6 +1163,77 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       renderApp();
       break;
     }
+    case 'propose-menus': {
+      const box = document.getElementById('input-ai-menu-craving') as HTMLTextAreaElement | null;
+      const searchChk = document.getElementById('chk-ai-web-search') as HTMLInputElement | null;
+      const prompt =
+        (box?.value || project.cravingPrompt || '').trim() ||
+        'Cozy candlelit seasonal 5-course dinner for friends';
+      project.cravingPrompt = prompt;
+
+      if (!hasAiStudioKey()) {
+        project.menuProposals = proposeMenusOffline({
+          prompt,
+          dietaryRestrictions: project.dietaryRestrictions,
+          exclusions: project.exclusions,
+        });
+        saveActiveProject(project);
+        showToast('Proposed 3 curated solo-chef menu directions! Connect Free Gemini anytime for custom AI menus.');
+        break;
+      }
+
+      aiBusyLabel = 'Proposing 3 tailored 5-course menus...';
+      renderApp();
+      try {
+        const res = await proposeMenusWithGemini({
+          prompt,
+          guests: project.guests,
+          dietaryRestrictions: project.dietaryRestrictions,
+          exclusions: project.exclusions,
+          useWebSearch: Boolean(searchChk?.checked),
+        });
+        project.menuProposals = res.proposals;
+        saveActiveProject(project);
+        showToast(`Proposed ${res.proposals.length} menu directions via ${res.modelUsed}!`);
+      } catch (err) {
+        showToast(formatFriendlyGeminiError(err));
+      } finally {
+        aiBusyLabel = null;
+        renderApp();
+      }
+      break;
+    }
+    case 'apply-menu-proposal': {
+      const pIdx = Number(target.dataset.propIdx);
+      const prop = project.menuProposals?.[pIdx];
+      if (!prop) break;
+      project.selectedProposalId = prop.id;
+      project.title = prop.title;
+      project.subtitle = prop.subtitle;
+      project.recipes = structuredClone(prop.recipes);
+      project.platingPicks = {};
+      project.activeMatrixTab = {};
+      project.recipes.forEach((r) => {
+        const lvl: PlatingLevel = r.plating_level || 'Elevated';
+        project.platingPicks[r.id] = { level: lvl, variant: 'A' };
+        project.activeMatrixTab[r.id] = lvl;
+      });
+      project.menuDecisionAudit = null;
+      project.stage1Step = '1B';
+      persistAndRender();
+      showToast(`Selected "${prop.title}" — customize any course below or lock kitchen & dishware!`);
+      break;
+    }
+    case 'swap-proposal-dish': {
+      const pIdx = Number(target.dataset.propIdx);
+      const rIdx = Number(target.dataset.recIdx);
+      const dish = project.menuProposals?.[pIdx]?.recipes?.[rIdx];
+      if (!dish) break;
+      replaceCourseRecipe(project, dish.course, dish);
+      persistAndRender();
+      showToast(`Swapped "${dish.title}" into ${dish.course}!`);
+      break;
+    }
     case 'generate-ai-menu': {
       if (!hasAiStudioKey()) {
         activeModal = 'ai_setup';
@@ -1166,10 +1427,18 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       const dishId = target.dataset.dish || '';
       const rec = project.recipes.find((r) => r.id === dishId);
       const pick = project.platingPicks[dishId];
-      if (!rec || !pick?.custom_image_data) break;
-      const [header, b64] = pick.custom_image_data.split(',');
+      if (!rec || !pick) break;
+      const storedAsset = getVisualAsset(
+        dishVisualKey(project.id, dishId, pick.level, pick.variant),
+      );
+      const dataUri = pick.custom_image_data || storedAsset?.imageUrl || '';
+      if (!dataUri.startsWith('data:image/')) {
+        showToast('Upload a reference photo or generate an AI plating visual first to score.');
+        break;
+      }
+      const [header, b64] = dataUri.split(',');
       const mime = /data:([^;]+);/.exec(header || '')?.[1] || 'image/jpeg';
-      aiBusyLabel = 'Scoring photo via Decisions API...';
+      aiBusyLabel = 'Scoring look via Decisions API...';
       renderApp();
       try {
         const scored = await scorePlatingPhotoWithDecisions({
@@ -1496,6 +1765,9 @@ function attachGlobalListeners(): void {
     } else if (action === 'save-kitchen-notes') {
       kitchen.oven_notes = target.value;
       saveKitchenProfile(kitchen);
+    } else if (action === 'sync-craving-input') {
+      project.cravingPrompt = target.value;
+      saveActiveProject(project);
     } else if (action === 'save-kitchen-guest-notes') {
       kitchen.recurring_guest_notes = target.value;
       saveKitchenProfile(kitchen);
@@ -1514,3 +1786,4 @@ function attachGlobalListeners(): void {
 attachGlobalListeners();
 setupTimerInterval();
 renderApp();
+void hydrateVisualStore(() => renderApp());

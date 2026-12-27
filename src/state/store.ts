@@ -3,6 +3,7 @@ import type {
   DinnerSpec,
   ImportedLibraryRecipe,
   KitchenProfile,
+  MenuProposal,
   PlatingLevel,
   PlatingSelection,
   RecipeSpec,
@@ -19,6 +20,11 @@ import {
   getCatalogDishById,
 } from '../catalog/curatedMenus';
 import { getLockedPlatingFromMatrix } from '../blueprints/svgRenderer';
+import {
+  dishVisualKey,
+  getVisualAsset,
+  tablescapeVisualKey,
+} from './visualStore';
 
 export type StudioStage = 1 | 2 | 3;
 export type Stage1Step = '1A' | '1B' | '1C';
@@ -57,6 +63,7 @@ export interface DinnerRuntimeState {
   swimlaneLegendOpen: boolean;
   swimlaneToneFilter: string | null;
   presViewMode: Record<string, 'blueprint' | 'photo'>;
+  stage2CardViewMode?: Record<string, 'photo' | 'map'>;
   activeBlueprintPins: Record<string, number | null>;
   timers: ActiveTimer[];
   debriefNotes: string;
@@ -71,6 +78,9 @@ export interface DinnerProjectState {
   stage: StudioStage;
   stage1Step: Stage1Step;
   selectedPresetId: string;
+  cravingPrompt?: string;
+  menuProposals?: MenuProposal[];
+  selectedProposalId?: string;
   title: string;
   subtitle: string;
   dateLabel: string;
@@ -302,13 +312,22 @@ export function buildDinnerSpecFromProject(project: DinnerProjectState): DinnerS
       level: r.plating_level || 'Elevated',
       variant: 'A',
     };
+    const storedVisual = getVisualAsset(
+      dishVisualKey(project.id, r.id, pick.level, pick.variant),
+    );
     const lockedPlating = getLockedPlatingFromMatrix(
       r,
       pick.level,
       pick.variant,
       project.vesselPalette,
-      pick.custom_image_data,
+      pick.custom_image_data || storedVisual?.imageUrl,
     );
+    if (storedVisual && !pick.custom_image_data) {
+      lockedPlating.source_kind =
+        storedVisual.sourceKind === 'generated' ? 'generated' : 'web_photo';
+      lockedPlating.source_credit = storedVisual.credit;
+      lockedPlating.source_url = storedVisual.sourcePageUrl;
+    }
     return {
       ...r,
       plating_level: pick.level,
@@ -330,6 +349,10 @@ export function buildDinnerSpecFromProject(project: DinnerProjectState): DinnerS
       ? undefined
       : project.selectedPlatingSkills.join(' · ');
 
+  const tableVisual = getVisualAsset(
+    tablescapeVisualKey(project.id, project.tablescapeKey),
+  );
+
   return {
     id: project.id,
     title: project.title,
@@ -349,6 +372,8 @@ export function buildDinnerSpecFromProject(project: DinnerProjectState): DinnerS
     plating_focus: platingFocus,
     tablescape: {
       ...tsOption,
+      image_data: tableVisual?.imageUrl || tsOption.image_data,
+      caption: tableVisual?.credit ? `Visual inspiration · ${tableVisual.credit}` : undefined,
       status: 'Locked',
       blueprint: {
         ...tsOption.blueprint,

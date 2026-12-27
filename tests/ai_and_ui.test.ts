@@ -7,6 +7,7 @@ import {
   getPreferredFreeModel,
   getStoredAiStudioKey,
   hasAiStudioKey,
+  proposeMenusOffline,
   saveAiStudioKey,
   setPreferredFreeModel,
 } from '../src/ai/geminiFreeTier';
@@ -18,8 +19,18 @@ import {
   loadKitchenProfile,
   replaceCourseRecipe,
 } from '../src/state/store';
-import { buildDefaultDishMatrix } from '../src/blueprints/svgRenderer';
+import {
+  clearVisualMemoryForTests,
+  dishVisualKey,
+  setVisualAsset,
+  tablescapeVisualKey,
+} from '../src/state/visualStore';
+import {
+  buildDefaultDishMatrix,
+  renderChefSketchSvg,
+} from '../src/blueprints/svgRenderer';
 import { parsePastedRecipeText } from '../src/importers/recipeImporters';
+import { buildStandaloneKitchenHtml } from '../src/exporters/exportBundles';
 import { esc, safeUrl } from '../src/ui/helpers';
 import { renderStage1View } from '../src/ui/stage1View';
 import { renderStage2View } from '../src/ui/stage2View';
@@ -225,5 +236,89 @@ describe('3-Stage Non-Technical Web UI Flow & XSS Hardening', () => {
     const flanMatrix = buildDefaultDishMatrix(flan, 'charcoal_slate');
     const flanSteps = flanMatrix.Elevated.variations.A.steps.join(' ');
     expect(flanSteps).not.toMatch(/\bEggs\b/);
+  });
+
+  it('proposes 3 selectable menu directions, renders distinct glassware/dish maps, and propagates visual photos through Stage 2, Stage 3, and offline HTML', () => {
+    clearVisualMemoryForTests();
+    const proposals = proposeMenusOffline({
+      prompt: 'candlelit pork belly bistro citrus',
+      dietaryRestrictions: [],
+      exclusions: ['no shellfish'],
+    });
+    expect(proposals).toHaveLength(3);
+    expect(proposals[0].recipes).toHaveLength(5);
+
+    const project = createProjectFromPreset(CURATED_MENU_PRESETS[0].id);
+    project.menuProposals = proposals;
+
+    // Drink variations A, B, C must produce visually distinct SVG geometries (highball vs carafe vs rocks)
+    const drink = project.recipes[0];
+    const drinkMatrix = buildDefaultDishMatrix(drink, 'charcoal_slate');
+    const svgA = renderChefSketchSvg(drinkMatrix.Effortless.variations.A.sketch_diagram, 'Drink A');
+    const svgB = renderChefSketchSvg(drinkMatrix.Effortless.variations.B.sketch_diagram, 'Drink B');
+    const svgC = renderChefSketchSvg(drinkMatrix.Effortless.variations.C.sketch_diagram, 'Drink C');
+    expect(svgA).not.toBe(svgB);
+    expect(svgB).not.toBe(svgC);
+
+    // Non-drink courses locked on Elevated A (e.g. Star Main vs Dessert) must also produce distinct SVG geometries
+    const mainDish = project.recipes[2];
+    const dessertDish = project.recipes[4];
+    const mainSvg = renderChefSketchSvg(
+      buildDefaultDishMatrix(mainDish, 'charcoal_slate').Elevated.variations.A.sketch_diagram,
+      mainDish.title,
+    );
+    const dessertSvg = renderChefSketchSvg(
+      buildDefaultDishMatrix(dessertDish, 'charcoal_slate').Elevated.variations.A.sketch_diagram,
+      dessertDish.title,
+    );
+    expect(mainSvg).not.toBe(dessertSvg);
+
+    // Store visual plating photo + tablescape photo in visualStore and verify propagation to Stage 2, Stage 3, and offline HTML
+    const mainPick = project.platingPicks[mainDish.id];
+    setVisualAsset(
+      dishVisualKey(project.id, mainDish.id, mainPick.level, mainPick.variant),
+      {
+        imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/test-pork-belly.jpg',
+        sourceKind: 'web_photo',
+        credit: 'Wikimedia Test Credit',
+        updatedAt: Date.now(),
+      },
+    );
+    setVisualAsset(tablescapeVisualKey(project.id, project.tablescapeKey), {
+      imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/test-tablescape.jpg',
+      sourceKind: 'web_photo',
+      credit: 'Wikimedia Table Credit',
+      updatedAt: Date.now(),
+    });
+
+    const stage2Html = renderStage2View({ project, aiBusyLabel: null });
+    expect(stage2Html).toContain('https://upload.wikimedia.org/wikipedia/commons/test-pork-belly.jpg');
+    expect(stage2Html).toContain('https://upload.wikimedia.org/wikipedia/commons/test-tablescape.jpg');
+    expect(stage2Html).toContain('Placement Map');
+
+    const spec = buildDinnerSpecFromProject(project);
+    const { plan, report } = compileDinnerPlan(spec);
+    expect(plan.tablescape?.image_data).toBe(
+      'https://upload.wikimedia.org/wikipedia/commons/test-tablescape.jpg',
+    );
+    const compiledMain = plan.recipes.find((r) => r.id === mainDish.id)!;
+    expect(compiledMain.plating.image_data).toBe(
+      'https://upload.wikimedia.org/wikipedia/commons/test-pork-belly.jpg',
+    );
+
+    project.runtime.activeTab = 'plating';
+    const stage3PlatingHtml = renderStage3View({
+      project,
+      plan,
+      report,
+      aiBusyLabel: null,
+      wakeLockActive: false,
+    });
+    expect(stage3PlatingHtml).toContain('https://upload.wikimedia.org/wikipedia/commons/test-pork-belly.jpg');
+    expect(stage3PlatingHtml).toContain('https://upload.wikimedia.org/wikipedia/commons/test-tablescape.jpg');
+
+    const exportedHtml = buildStandaloneKitchenHtml(plan, report, project);
+    expect(exportedHtml).toContain('https://upload.wikimedia.org/wikipedia/commons/test-pork-belly.jpg');
+    expect(exportedHtml).toContain('https://upload.wikimedia.org/wikipedia/commons/test-tablescape.jpg');
   });
 });

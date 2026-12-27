@@ -134,7 +134,7 @@ export function buildStandaloneKitchenHtml(
     timers: plan.timers,
   })
     .replace(/<\//g, '<\\/')
-    .replace(/<!--/g, '<\\!--');
+    .replace(new RegExp('<' + '!--', 'g'), '<\\!--');
 
   const recipesHtml = plan.recipes
     .map((r) => {
@@ -283,7 +283,7 @@ export function buildStandaloneKitchenHtml(
     <section id="panel-shop" hidden>${shoppingHtml}</section>
     <section id="panel-recipes" hidden>${recipesHtml}</section>
     <section id="panel-plating" hidden>
-      ${plan.tablescape ? `<div class="card"><div class="eyebrow">Locked Tablescape</div><h3>${esc(plan.tablescape.title)}</h3><div class="svg-box">${renderTablescapeSvg(plan.tablescape.blueprint, plan.base_guests, project.vesselPalette)}</div><p class="small muted">${esc(plan.tablescape.summary)}</p></div>` : ''}
+      ${plan.tablescape ? `<div class="card"><div class="eyebrow">Locked Tablescape</div><h3>${esc(plan.tablescape.title)}</h3>${plan.tablescape.image_data ? `<div class="svg-box"><img src="${plan.tablescape.image_data}" alt="${esc(plan.tablescape.title)}" style="width:100%;display:block;" /></div>` : ''}<div class="svg-box">${renderTablescapeSvg(plan.tablescape.blueprint, plan.base_guests, project.vesselPalette)}</div><p class="small muted">${esc(plan.tablescape.summary)}</p></div>` : ''}
       <div class="grid-2">${platingHtml}</div>
     </section>
     <section id="panel-debrief" hidden>

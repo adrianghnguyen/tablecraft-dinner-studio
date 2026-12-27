@@ -697,7 +697,7 @@ function renderPresentationWidget(
   const rt = project.runtime;
   const hasPhoto = Boolean(recipe.plating.image_data);
   const mode =
-    hasPhoto && rt.presViewMode[recipe.id] === 'photo' ? 'photo' : 'blueprint';
+    hasPhoto && rt.presViewMode[recipe.id] !== 'blueprint' ? 'photo' : 'blueprint';
   const activePin = rt.activeBlueprintPins[recipe.id] ?? null;
   const elements = recipe.plating.sketch_diagram?.elements || [];
 
@@ -706,8 +706,8 @@ function renderPresentationWidget(
       ${
         hasPhoto
           ? `<div class="segmented-control no-print">
-              <button type="button" class="seg-btn ${mode === 'blueprint' ? 'active' : ''}" data-action="set-pres-mode" data-recipe="${esc(recipe.id)}" data-mode="blueprint">Blueprint</button>
-              <button type="button" class="seg-btn ${mode === 'photo' ? 'active' : ''}" data-action="set-pres-mode" data-recipe="${esc(recipe.id)}" data-mode="photo">Target Photo</button>
+              <button type="button" class="seg-btn ${mode === 'photo' ? 'active' : ''}" data-action="set-pres-mode" data-recipe="${esc(recipe.id)}" data-mode="photo">📸 Target Photo</button>
+              <button type="button" class="seg-btn ${mode === 'blueprint' ? 'active' : ''}" data-action="set-pres-mode" data-recipe="${esc(recipe.id)}" data-mode="blueprint">📐 Placement Map</button>
             </div>`
           : ''
       }
@@ -827,6 +827,13 @@ function renderPlatingTab(project: DinnerProjectState, plan: CompiledPlan): stri
                   <span class="pill pill-ok">Light candles ${formatClockTime(plan.serve_time, plan.tablescape.candle_offset)}</span>
                 </div>
                 <h3 class="serif" style="margin:0;font-size:20px;">${esc(plan.tablescape.title)}</h3>
+                ${
+                  plan.tablescape.image_data
+                    ? `<div class="sketch-frame">
+                        <img src="${plan.tablescape.image_data}" alt="${esc(plan.tablescape.title)}" style="display:block;width:100%;aspect-ratio:16/11;object-fit:cover;" />
+                      </div>`
+                    : ''
+                }
                 <div class="sketch-frame">
                   ${renderTablescapeSvg(plan.tablescape.blueprint, plan.base_guests, project.vesselPalette)}
                 </div>

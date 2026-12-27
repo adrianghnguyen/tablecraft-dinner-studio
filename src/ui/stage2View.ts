@@ -11,6 +11,11 @@ import {
   renderTablescapeSvg,
 } from '../blueprints/svgRenderer';
 import { hasAiStudioKey } from '../ai/geminiFreeTier';
+import {
+  dishVisualKey,
+  getVisualAsset,
+  tablescapeVisualKey,
+} from '../state/visualStore';
 import { esc } from './helpers';
 
 const LEVELS: readonly PlatingLevel[] = ['Effortless', 'Elevated', 'Stretch'];
@@ -22,6 +27,7 @@ export function renderStage2View(opts: {
 }): string {
   const { project, aiBusyLabel } = opts;
   const aiReady = hasAiStudioKey();
+  const cardModes = project.runtime.stage2CardViewMode || {};
 
   // Compute live Solo-Chef Plating Effort Mix counts
   const counts: Record<PlatingLevel, number> = {
@@ -29,21 +35,76 @@ export function renderStage2View(opts: {
     Elevated: 0,
     Stretch: 0,
   };
+  let loadedVisualCount = 0;
+  for (const v of VARIANTS) {
+    if (getVisualAsset(tablescapeVisualKey(project.id, v))) loadedVisualCount++;
+  }
   project.recipes.forEach((r) => {
     const pick = project.platingPicks[r.id]?.level || r.plating_level || 'Elevated';
     counts[pick] = (counts[pick] || 0) + 1;
+    const viewingLvl = project.activeMatrixTab[r.id] || pick;
+    for (const v of VARIANTS) {
+      if (getVisualAsset(dishVisualKey(project.id, r.id, viewingLvl, v))) {
+        loadedVisualCount++;
+      }
+    }
   });
   const highStretch = counts.Stretch >= 3;
 
   return `
     <section aria-labelledby="stage2-heading" class="stack">
       <header class="hero-header">
-        <div class="eyebrow">Step 2 of 3 · Plating &amp; Tablescape Studio</div>
-        <h1 id="stage2-heading">Choose your table mood &amp; per-course presentation blueprints.</h1>
+        <div class="eyebrow">Step 2 of 3 · Visual Plating &amp; Tablescape Studio</div>
+        <h1 id="stage2-heading">Compare visually distinct plating inspirations &amp; lock your target looks.</h1>
         <p class="hero-subtitle">
-          Every course offers a 3×3 matrix (<em>Effortless · Elevated · Stretch</em> × <em>A · B · C</em>) rendered directly on your <strong>${esc(VESSEL_THEMES[project.vesselPalette]?.label || 'Warm Cream')}</strong> tableware — zero paid image keys needed.
+          Every course offers a 3×3 visual matrix (<em>Effortless · Elevated · Stretch</em> × <em>A · B · C</em>) tailored to your <strong>${esc(VESSEL_THEMES[project.vesselPalette]?.label || 'Warm Cream')}</strong> tableware — toggle any card between its <strong>Visual Photo</strong> and numbered <strong>Placement Map</strong>.
         </p>
       </header>
+
+      <!-- Visual Inspiration Generator / Photo Loader Banner -->
+      <div class="card surface-warm row-between" id="visual-studio-bar">
+        <div>
+          <div class="row">
+            <span class="eyebrow">Visual Inspiration Engine</span>
+            <span class="pill ${loadedVisualCount > 0 ? 'pill-ok' : 'pill-muted'}">
+              ${
+                aiBusyLabel
+                  ? esc(aiBusyLabel)
+                  : loadedVisualCount > 0
+                    ? `${loadedVisualCount} distinct visual photos ready`
+                    : 'Ready to load visual plating photos'
+              }
+            </span>
+          </div>
+          <div class="small muted" style="margin-top:3px;">
+            ${
+              aiReady
+                ? 'Generate custom dishware-matched A / B / C visual plating photos with Google AI Studio (or load real Creative Commons culinary photography).'
+                : 'Load real Creative Commons culinary photography for $0 with zero API key — or connect a free Google AI Studio key for custom dishware-matched renders.'
+            }
+          </div>
+        </div>
+        <div class="row">
+          <button
+            type="button"
+            id="btn-generate-all-visuals"
+            class="btn btn-accent btn-sm"
+            data-action="populate-all-visuals"
+            ${aiBusyLabel ? 'disabled' : ''}
+          >
+            ${aiBusyLabel ? esc(aiBusyLabel) : aiReady ? '✨ Generate All Visual Photos (Free AI)' : '✨ Connect Free AI for Custom Photos'}
+          </button>
+          <button
+            type="button"
+            id="btn-fetch-web-visuals"
+            class="btn btn-sm"
+            data-action="populate-web-visuals"
+            ${aiBusyLabel ? 'disabled' : ''}
+          >
+            📷 Load Real Food Photos ($0 · No Key)
+          </button>
+        </div>
+      </div>
 
       <!-- Always-visible Solo-Chef Plating Effort Mix Bar -->
       <div class="sticky-effort-bar row-between" id="effort-mix-bar">
@@ -70,12 +131,27 @@ export function renderStage2View(opts: {
             <div class="eyebrow">1. Table Setting &amp; Candlelight Direction</div>
             <h2 class="editorial" style="margin:2px 0 0;font-size:22px;">Pick tonight’s table atmosphere (${project.guests} place settings)</h2>
           </div>
-          <span class="pill pill-muted">${esc(project.servingFormat)}</span>
+          <div class="row">
+            <span class="pill pill-muted">${esc(project.servingFormat)}</span>
+            <button
+              type="button"
+              class="btn btn-sm"
+              data-action="populate-tablescape-visuals"
+              ${aiBusyLabel ? 'disabled' : ''}
+            >
+              ${aiReady ? '✨ Refresh Table Photos' : '📷 Load Table Photos'}
+            </button>
+          </div>
         </div>
 
         <div class="variation-grid">
           ${DEFAULT_TABLESCAPE_OPTIONS.map((opt) => {
             const selected = project.tablescapeKey === opt.key;
+            const tKey = tablescapeVisualKey(project.id, opt.key);
+            const tAsset = getVisualAsset(tKey);
+            const modeKey = `table:${opt.key}`;
+            const showPhoto = Boolean(tAsset) && cardModes[modeKey] !== 'map';
+
             return `
               <div
                 role="button"
@@ -87,11 +163,35 @@ export function renderStage2View(opts: {
                 data-key="${esc(opt.key)}"
               >
                 <div class="row-between">
-                  <span class="pill ${selected ? 'pill-accent' : 'pill-muted'}">Option ${esc(opt.key)}</span>
-                  <span class="small muted">${selected ? '✓ Locked Table' : 'Tap to choose'}</span>
+                  <span class="pill ${selected ? 'pill-accent' : 'pill-muted'}">Option ${esc(opt.key)} ${selected ? '· Locked' : ''}</span>
+                  ${
+                    tAsset
+                      ? `<button
+                          type="button"
+                          class="btn btn-sm"
+                          style="padding:3px 8px;font-size:11px;"
+                          data-action="toggle-stage2-card-view"
+                          data-card="${esc(modeKey)}"
+                        >
+                          ${showPhoto ? '📐 Seating Map' : '📸 Table Photo'}
+                        </button>`
+                      : `<span class="small muted">${selected ? '✓ Locked Table' : 'Tap to choose'}</span>`
+                  }
                 </div>
                 <div class="sketch-frame">
-                  ${renderTablescapeSvg(opt.blueprint, project.guests, project.vesselPalette)}
+                  ${
+                    showPhoto && tAsset
+                      ? `<img src="${tAsset.imageUrl}" alt="${esc(opt.title)}" loading="lazy" style="display:block;width:100%;aspect-ratio:16/11;object-fit:cover;" />`
+                      : renderTablescapeSvg(opt.blueprint, project.guests, project.vesselPalette)
+                  }
+                  ${
+                    tAsset
+                      ? `<div class="sketch-caption">
+                          <span>${showPhoto ? 'Tablescape Inspiration' : `${project.guests}-Guest Overhead Map`}</span>
+                          <span>${esc(tAsset.credit || 'Visual Inspiration')}</span>
+                        </div>`
+                      : ''
+                  }
                 </div>
                 <div>
                   <div class="serif" style="font-size:17px;font-weight:600;">${esc(opt.title)}</div>
@@ -126,7 +226,7 @@ export function renderStage2View(opts: {
                   <div>
                     <div class="row">
                       <span class="eyebrow">2.${idx + 1} · ${esc(recipe.course)}</span>
-                      <span class="pill pill-accent">Picked: ${esc(currentPick.level)} · Variation ${esc(currentPick.variant)}</span>
+                      <span class="pill pill-accent">Locked: ${esc(currentPick.level)} · Variation ${esc(currentPick.variant)}</span>
                     </div>
                     <h2 class="editorial" style="margin:3px 0 0;font-size:22px;">${esc(recipe.title)}</h2>
                   </div>
@@ -155,19 +255,31 @@ export function renderStage2View(opts: {
 
                     <button
                       type="button"
+                      class="btn btn-sm btn-accent"
+                      data-action="populate-dish-tier-visuals"
+                      data-dish="${esc(recipe.id)}"
+                      data-level="${esc(viewingLevel)}"
+                      ${aiBusyLabel ? 'disabled' : ''}
+                      title="Generate or load 3 distinct A / B / C plating photos for ${esc(viewingLevel)}"
+                    >
+                      ${aiReady ? `✨ Generate ${esc(viewingLevel)} Photos` : `📷 Load ${esc(viewingLevel)} Photos`}
+                    </button>
+
+                    <button
+                      type="button"
                       class="btn btn-sm"
                       data-action="ai-refresh-matrix"
                       data-dish="${esc(recipe.id)}"
                       ${aiBusyLabel ? 'disabled' : ''}
-                      title="Generate 9 tailored culinary blueprints for this dish with Free Gemini"
+                      title="Tailor plating steps & placement pins for this dish with Free Gemini"
                     >
-                      ${aiReady ? '✨ Tailor 3×3 with Free AI' : '✨ Connect Free AI to Tailor'}
+                      Tailor Steps
                     </button>
                   </div>
                 </div>
 
                 <div class="small muted">
-                  Viewing <strong>${esc(viewingLevel)}</strong> (${esc(levelData.time_per_plate)}) — tap Variation A, B, or C to lock your target blueprint for dinner night.
+                  Viewing <strong>${esc(viewingLevel)}</strong> (${esc(levelData.time_per_plate)}) — compare distinct visual compositions A, B, and C below and tap one to lock tonight’s look.
                 </div>
 
                 <div class="variation-grid">
@@ -176,6 +288,12 @@ export function renderStage2View(opts: {
                     const isPicked =
                       currentPick.level === viewingLevel && currentPick.variant === vKey;
                     const customImg = isPicked ? currentPick.custom_image_data : undefined;
+                    const storedAsset = getVisualAsset(
+                      dishVisualKey(project.id, recipe.id, viewingLevel, vKey),
+                    );
+                    const visualUrl = customImg || storedAsset?.imageUrl;
+                    const cardModeKey = `${recipe.id}:${viewingLevel}:${vKey}`;
+                    const showPhoto = Boolean(visualUrl) && cardModes[cardModeKey] !== 'map';
 
                     return `
                       <div
@@ -193,22 +311,39 @@ export function renderStage2View(opts: {
                           <span class="pill ${isPicked ? 'pill-accent' : 'pill-muted'}">
                             Variation ${esc(vKey)} ${isPicked ? '· Locked' : ''}
                           </span>
-                          <button
-                            type="button"
-                            class="btn btn-sm"
-                            data-action="zoom-blueprint"
-                            data-dish="${esc(recipe.id)}"
-                            data-level="${esc(viewingLevel)}"
-                            data-variant="${esc(vKey)}"
-                          >
-                            Zoom ⤢
-                          </button>
+                          <div class="row" style="gap:4px;">
+                            ${
+                              visualUrl
+                                ? `<button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    style="padding:3px 8px;font-size:11px;"
+                                    data-action="toggle-stage2-card-view"
+                                    data-card="${esc(cardModeKey)}"
+                                    title="Switch between visual plating photo and numbered placement map"
+                                  >
+                                    ${showPhoto ? '📐 Placement Map' : '📸 Visual Photo'}
+                                  </button>`
+                                : ''
+                            }
+                            <button
+                              type="button"
+                              class="btn btn-sm"
+                              style="padding:3px 8px;font-size:11px;"
+                              data-action="zoom-blueprint"
+                              data-dish="${esc(recipe.id)}"
+                              data-level="${esc(viewingLevel)}"
+                              data-variant="${esc(vKey)}"
+                            >
+                              Zoom ⤢
+                            </button>
+                          </div>
                         </div>
 
                         <div class="sketch-frame">
                           ${
-                            customImg
-                              ? `<img src="${customImg}" alt="${esc(cell.title)}" style="display:block;width:100%;aspect-ratio:16/11;object-fit:cover;" />`
+                            showPhoto && visualUrl
+                              ? `<img src="${visualUrl}" alt="${esc(recipe.title)} — ${esc(cell.title)}" loading="lazy" style="display:block;width:100%;aspect-ratio:16/11;object-fit:cover;" />`
                               : renderChefSketchSvg(
                                   cell.sketch_diagram,
                                   `${recipe.title} — ${cell.title}`,
@@ -218,8 +353,22 @@ export function renderStage2View(opts: {
                                 )
                           }
                           <div class="sketch-caption">
-                            <span>${esc(cell.sketch_diagram.rim_note || 'Chef Blueprint')}</span>
-                            <span>${customImg ? 'Attached Photo' : `${cell.sketch_diagram.elements.length} pins`}</span>
+                            <span>${
+                              showPhoto
+                                ? esc(
+                                    customImg
+                                      ? 'Your Reference Photo'
+                                      : storedAsset?.sourceKind === 'generated'
+                                        ? 'AI Plating Inspiration'
+                                        : 'Real Culinary Photo',
+                                  )
+                                : esc(cell.sketch_diagram.rim_note || 'Chef Placement Map')
+                            }</span>
+                            <span>${
+                              showPhoto
+                                ? esc(storedAsset?.credit || 'Tap 📐 Map for pins')
+                                : `${cell.sketch_diagram.elements.length} numbered pins`
+                            }</span>
                           </div>
                         </div>
 
@@ -241,12 +390,12 @@ export function renderStage2View(opts: {
                             ? `
                               <div class="row-between" style="padding-top:6px;border-top:1px solid var(--border);">
                                 <label class="btn btn-sm" style="cursor:pointer;">
-                                  <span>${customImg ? 'Replace Reference Photo' : '+ Attach Inspiration Photo'}</span>
+                                  <span>${customImg ? 'Replace Your Photo' : '+ Upload Own Photo'}</span>
                                   <input type="file" accept="image/*" hidden data-action="attach-dish-photo" data-dish="${esc(recipe.id)}" />
                                 </label>
                                 ${
-                                  customImg
-                                    ? `<button type="button" class="btn btn-sm" data-action="score-dish-photo" data-dish="${esc(recipe.id)}" ${aiBusyLabel ? 'disabled' : ''}>Score Photo (Free AI)</button>`
+                                  visualUrl
+                                    ? `<button type="button" class="btn btn-sm" data-action="score-dish-photo" data-dish="${esc(recipe.id)}" ${aiBusyLabel ? 'disabled' : ''}>Score Look (Free AI)</button>`
                                     : ''
                                 }
                               </div>
