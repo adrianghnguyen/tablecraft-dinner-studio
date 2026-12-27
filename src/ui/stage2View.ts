@@ -1,9 +1,6 @@
 import type { PlatingLevel, VariationKey } from '../types/plan';
-import type { DinnerProjectState } from '../state/store';
-import {
-  DEFAULT_TABLESCAPE_OPTIONS,
-  PLATING_SKILL_SUGGESTIONS,
-} from '../catalog/curatedMenus';
+import { type DinnerProjectState, getProjectTablescapeOptions } from '../state/store';
+import { PLATING_SKILL_SUGGESTIONS } from '../catalog/curatedMenus';
 import {
   VESSEL_THEMES,
   buildDefaultDishMatrix,
@@ -28,6 +25,7 @@ export function renderStage2View(opts: {
   const { project, aiBusyLabel } = opts;
   const aiReady = hasAiStudioKey();
   const cardModes = project.runtime.stage2CardViewMode || {};
+  const tablescapeOptions = getProjectTablescapeOptions(project);
 
   // Compute live Solo-Chef Plating Effort Mix counts
   const counts: Record<PlatingLevel, number> = {
@@ -145,7 +143,7 @@ export function renderStage2View(opts: {
         </div>
 
         <div class="variation-grid">
-          ${DEFAULT_TABLESCAPE_OPTIONS.map((opt) => {
+          ${tablescapeOptions.map((opt) => {
             const selected = project.tablescapeKey === opt.key;
             const tKey = tablescapeVisualKey(project.id, opt.key);
             const tAsset = getVisualAsset(tKey);
@@ -280,6 +278,17 @@ export function renderStage2View(opts: {
 
                 <div class="small muted">
                   Viewing <strong>${esc(viewingLevel)}</strong> (${esc(levelData.time_per_plate)}) — compare distinct visual compositions A, B, and C below and tap one to lock tonight’s look.
+                </div>
+
+                <div class="row" style="flex-wrap:nowrap;gap:8px;">
+                  <input
+                    type="text"
+                    id="input-plating-steer-${esc(recipe.id)}"
+                    data-action="edit-plating-steer"
+                    data-dish="${esc(recipe.id)}"
+                    value="${esc(project.platingStyleHints?.[recipe.id] || '')}"
+                    placeholder="Optional style steer (e.g., rustic shared platter, minimalist negative space, bright herb oil swoosh)..."
+                  />
                 </div>
 
                 <div class="variation-grid">

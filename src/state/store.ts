@@ -2,11 +2,13 @@ import type {
   CourseSlot,
   DinnerSpec,
   ImportedLibraryRecipe,
+  IntakeBreakdown,
   KitchenProfile,
   MenuProposal,
   PlatingLevel,
   PlatingSelection,
   RecipeSpec,
+  TablescapeOption,
   VariationKey,
   VesselPaletteKey,
 } from '../types/plan';
@@ -79,6 +81,11 @@ export interface DinnerProjectState {
   stage1Step: Stage1Step;
   selectedPresetId: string;
   cravingPrompt?: string;
+  intakeBreakdown?: IntakeBreakdown | null;
+  anchorRecipe?: RecipeSpec | null;
+  tablescapeOptions?: TablescapeOption[];
+  proposalFeedback?: string;
+  platingStyleHints?: Record<string, string>;
   menuProposals?: MenuProposal[];
   selectedProposalId?: string;
   title: string;
@@ -302,10 +309,18 @@ export function loadProjectById(id: string): DinnerProjectState | null {
   return null;
 }
 
+export function getProjectTablescapeOptions(
+  project: Pick<DinnerProjectState, 'tablescapeOptions'>,
+): TablescapeOption[] {
+  return project.tablescapeOptions && project.tablescapeOptions.length === 3
+    ? project.tablescapeOptions
+    : DEFAULT_TABLESCAPE_OPTIONS;
+}
+
 export function buildDinnerSpecFromProject(project: DinnerProjectState): DinnerSpec {
+  const tablescapePool = getProjectTablescapeOptions(project);
   const tsOption =
-    DEFAULT_TABLESCAPE_OPTIONS.find((t) => t.key === project.tablescapeKey) ||
-    DEFAULT_TABLESCAPE_OPTIONS[0];
+    tablescapePool.find((t) => t.key === project.tablescapeKey) || tablescapePool[0];
 
   const recipesWithPlating: RecipeSpec[] = project.recipes.map((r) => {
     const pick = project.platingPicks[r.id] || {

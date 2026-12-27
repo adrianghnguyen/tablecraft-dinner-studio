@@ -115,6 +115,19 @@ export function setVisualAsset(key: string, asset: VisualAsset): void {
   });
 }
 
+export function deleteVisualAsset(key: string): void {
+  memoryMirror.delete(key);
+  void openVisualDb().then((db) => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(key);
+    } catch {
+      // Ignore storage errors
+    }
+  });
+}
+
 export function clearVisualMemoryForTests(): void {
   memoryMirror.clear();
 }

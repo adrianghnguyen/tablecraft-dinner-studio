@@ -117,11 +117,12 @@ export async function sliceTriptychToPanels(
   });
 }
 
-function buildDishTriptychPrompt(
+export function buildDishTriptychPrompt(
   recipe: RecipeSpec,
   level: PlatingLevel,
   vesselPalette: VesselPaletteKey,
   exclusions: string[],
+  styleHint?: string,
 ): string {
   const matrix = recipe.matrix || buildDefaultDishMatrix(recipe, vesselPalette);
   const vars = matrix[level]?.variations || matrix.Elevated.variations;
@@ -138,6 +139,9 @@ function buildDishTriptychPrompt(
   const exclGuard = exclusions.length
     ? `CRITICAL HARD EXCLUSIONS (NEVER SHOW ANY OF THESE): ${exclusions.join('; ')}.`
     : '';
+  const hostSteer = styleHint?.trim()
+    ? `Host presentation direction: ${styleHint.trim()}.`
+    : '';
 
   const tierCharacter =
     level === 'Effortless'
@@ -150,6 +154,7 @@ function buildDishTriptychPrompt(
     `Wide 16:9 horizontal 3-panel culinary photography triptych separated into 3 equal vertical panels by thin crisp white divider lines (left panel, middle panel, right panel — NO overlaid text, NO letters, NO watermarks).`,
     `Dish: "${recipe.title}" (${recipe.course}). Key real ingredients: ${ingList}.`,
     tierCharacter,
+    hostSteer,
     isDrink
       ? `Show 3 visually distinct glassware presentations on a warm candlelit bistro wood bar:`
       : `All 3 panels plated on ${vesselLabel} tableware under warm evening bistro candlelight (45-degree editorial food photography, full plate visible inside each panel):`,
@@ -163,21 +168,25 @@ function buildDishTriptychPrompt(
     .join('\n');
 }
 
-function buildTablescapeTriptychPrompt(
+export function buildTablescapeTriptychPrompt(
   options: TablescapeOption[],
   guests: number,
   vesselPalette: VesselPaletteKey,
+  themeContext?: string,
 ): string {
   const vesselLabel = VESSEL_THEMES[vesselPalette]?.label || 'Warm Matte Cream Stoneware';
   const [optA, optB, optC] = options;
   return [
     `Wide 16:9 horizontal 3-panel interior & dining tablescape photography triptych separated into 3 equal side-by-side vertical panels by thin crisp white divider lines (NO text, NO letters, NO watermarks, NO people).`,
+    themeContext?.trim() ? `Dinner theme & mood: ${themeContext.trim()}.` : '',
     `Intimate home dinner party table set for ${guests} guests featuring ${vesselLabel} plates and clear glassware:`,
     `- Left Panel (${optA?.title || 'Warm Linen & Taper Candles'}): ${optA?.summary || 'Oatmeal linen runner, brass taper candles, warm amber glow.'}`,
     `- Center Panel (${optB?.title || 'Minimalist Slate & Clipped Herbs'}): ${optB?.summary || 'Exposed wood table, dark stoneware contrast, low glass votives, clipped rosemary/olive sprigs.'}`,
     `- Right Panel (${optC?.title || 'Vibrant Bistro Citrus & Carafes'}): ${optC?.summary || 'Crisp striped bistro napkins, bowls of whole citrus, sparkling water carafes, warm bistro string/candle light.'}`,
     `Each panel must have a clearly distinct color mood, centerpiece height, and lighting character while feeling cozy and achievable in a real apartment or home dining room.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function runNanoBananaTriptych(
@@ -527,6 +536,7 @@ export async function populateDishTierVisuals(params: {
   level: PlatingLevel;
   vesselPalette: VesselPaletteKey;
   exclusions: string[];
+  styleHint?: string;
   usedUrls?: Set<string>;
   preferWebPhotosOnly?: boolean;
   apiKeyOverride?: string;
@@ -542,6 +552,7 @@ export async function populateDishTierVisuals(params: {
         params.level,
         params.vesselPalette,
         params.exclusions,
+        params.styleHint,
       );
       const { panels, modelUsed } = await runNanoBananaTriptych(prompt, params.apiKeyOverride);
       for (const vKey of ['A', 'B', 'C'] as const) {
@@ -599,6 +610,7 @@ export async function populateTablescapeVisuals(params: {
   options: TablescapeOption[];
   guests: number;
   vesselPalette: VesselPaletteKey;
+  themeContext?: string;
   usedUrls?: Set<string>;
   preferWebPhotosOnly?: boolean;
   apiKeyOverride?: string;
@@ -612,6 +624,7 @@ export async function populateTablescapeVisuals(params: {
         params.options,
         params.guests,
         params.vesselPalette,
+        params.themeContext,
       );
       const { panels, modelUsed } = await runNanoBananaTriptych(prompt, params.apiKeyOverride);
       for (const vKey of ['A', 'B', 'C'] as const) {
@@ -678,6 +691,8 @@ export async function populateAllStage2Visuals(params: {
   guests: number;
   vesselPalette: VesselPaletteKey;
   exclusions: string[];
+  styleHints?: Record<string, string>;
+  themeContext?: string;
   preferWebPhotosOnly?: boolean;
   forceRefresh?: boolean;
   apiKeyOverride?: string;
@@ -700,6 +715,7 @@ export async function populateAllStage2Visuals(params: {
       options: params.tablescapeOptions,
       guests: params.guests,
       vesselPalette: params.vesselPalette,
+      themeContext: params.themeContext,
       usedUrls,
       preferWebPhotosOnly: params.preferWebPhotosOnly,
       apiKeyOverride: params.apiKeyOverride,
@@ -731,6 +747,7 @@ export async function populateAllStage2Visuals(params: {
           level: lvl,
           vesselPalette: params.vesselPalette,
           exclusions: params.exclusions,
+          styleHint: params.styleHints?.[rec.id],
           usedUrls,
           preferWebPhotosOnly: params.preferWebPhotosOnly,
           apiKeyOverride: params.apiKeyOverride,

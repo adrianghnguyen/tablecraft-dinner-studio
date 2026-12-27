@@ -100,8 +100,215 @@ function renderSubstep1A(
   aiReady: boolean,
   aiBusyLabel: string | null,
 ): string {
+  const bd = project.intakeBreakdown || null;
+  const anchor = project.anchorRecipe || null;
+  const bdModePill =
+    bd?.mode === 'anchor_recipe'
+      ? 'pill-accent'
+      : bd?.mode === 'help_me_design'
+        ? 'pill-warn'
+        : bd?.mode === 'ingredient_spark'
+          ? 'pill-ok'
+          : 'pill-muted';
+
   return `
     <div class="stack">
+      <!-- Universal Free-Flow Dinner Brief & Theme Studio (Top of Stage 1A) -->
+      <div class="card surface-warm stack" id="free-flow-brief-card">
+        <div class="row-between">
+          <div>
+            <div class="row">
+              <span class="eyebrow">Free-Flow Dinner Brief &amp; Theme Studio</span>
+              <span class="pill ${aiReady ? 'pill-ok' : 'pill-muted'}">${aiReady ? 'Free Gemini Connected ($0)' : 'Works Offline · Free Gemini Optional'}</span>
+            </div>
+            <h2 class="editorial" style="margin:3px 0 0;font-size:21px;">Tell us anything — a single ingredient, a full theme, a recipe you love, or &ldquo;help me design&rdquo;</h2>
+          </div>
+          ${
+            !aiReady
+              ? `<button type="button" id="btn-open-ai-modal-1a" class="btn btn-sm" data-action="open-ai-modal">Connect Free Gemini ($0)</button>`
+              : ''
+          }
+        </div>
+
+        <div class="row" role="group" aria-label="Quick-start intake examples">
+          <span class="small muted">Try:</span>
+          <button type="button" class="chip-hairline" data-action="fill-example-prompt" data-prompt="Wild mushrooms and thyme">Single Ingredient</button>
+          <button type="button" class="chip-hairline" data-action="fill-example-prompt" data-prompt="Candlelit Amalfi lemon &amp; seafood for 6 at 7pm, no shellfish">Full Theme + Logistics</button>
+          <button type="button" class="chip-hairline" data-action="open-anchor-import-modal">Anchor My Own Recipe</button>
+          <button type="button" class="chip-hairline" data-action="fill-example-prompt" data-prompt="6 friends Saturday, not sure what to cook — keep it chill">Help Me Design</button>
+        </div>
+
+        ${
+          anchor
+            ? `<div class="surface-alt row-between" id="pinned-anchor-banner" style="border:1px solid var(--accent);background:var(--surface);">
+                <div class="row" style="gap:8px;min-width:0;flex:1;">
+                  <span class="pill pill-accent">★ Pinned Anchor</span>
+                  <div style="min-width:0;">
+                    <strong class="serif" style="font-size:16px;">${esc(anchor.title)}</strong>
+                    <div class="small muted">${esc(anchor.course)} · ${anchor.ingredients.length} ingredients — preserved verbatim across every proposed theme</div>
+                  </div>
+                </div>
+                <button type="button" id="btn-clear-anchor" class="btn btn-sm" data-action="clear-anchor-recipe">Clear Anchor</button>
+              </div>`
+            : ''
+        }
+
+        <div class="stack-sm">
+          <textarea
+            id="input-ai-menu-craving"
+            data-action="sync-craving-input"
+            rows="3"
+            placeholder="Paste anything here: &lsquo;just wild mushrooms and thyme&rsquo;, &lsquo;cozy French bistro for 6 at 7pm, under $95, no shellfish&rsquo;, a full pasted recipe or URL, or &lsquo;not sure what to cook — help me design&rsquo;..."
+          >${esc(project.cravingPrompt || '')}</textarea>
+          <div class="row-between">
+            <label class="row small muted" style="cursor:pointer;">
+              <input type="checkbox" id="chk-ai-web-search" style="width:auto;" />
+              <span>Ground with live Google Search (Free Tier · 500/day on Gemini 3.5 Flash-Lite)</span>
+            </label>
+            <div class="row">
+              <button type="button" id="btn-propose-menus" class="btn btn-accent" data-action="propose-menus" ${aiBusyLabel ? 'disabled' : ''}>
+                ${aiBusyLabel ? esc(aiBusyLabel) : aiReady ? '✨ Break Down &amp; Propose 3 Themes' : 'Break Down &amp; Propose 3 Themes'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        ${
+          bd
+            ? `<div class="surface-alt stack-sm" id="intake-breakdown-card" style="border-left:3px solid var(--accent);">
+                <div class="row-between">
+                  <div class="row" style="gap:6px;">
+                    <span class="eyebrow">Intake Breakdown</span>
+                    <span class="pill ${bdModePill}">${esc(bd.mode_label)}</span>
+                  </div>
+                  ${bd.detected_url ? `<span class="small muted">URL detected</span>` : ''}
+                </div>
+                <div class="small">${esc(bd.summary)}</div>
+                <div class="row" style="gap:6px;flex-wrap:wrap;">
+                  ${bd.extracted_guests ? `<span class="pill pill-ok">Guests: ${bd.extracted_guests}</span>` : ''}
+                  ${bd.extracted_serve_time ? `<span class="pill pill-ok">Serve: ${esc(bd.extracted_serve_time)}</span>` : ''}
+                  ${bd.extracted_budget_max ? `<span class="pill pill-ok">Budget ≤ $${bd.extracted_budget_max}</span>` : ''}
+                  ${bd.extracted_dietary.map((d) => `<span class="pill pill-accent">${esc(d)}</span>`).join('')}
+                  ${bd.extracted_exclusions.map((ex) => `<span class="pill pill-danger">${esc(ex)}</span>`).join('')}
+                  ${bd.anchor_ingredients.map((ing) => `<span class="chip-hairline">Anchor: ${esc(ing)}</span>`).join('')}
+                  ${bd.vibe_tags.map((v) => `<span class="chip-hairline">${esc(v)}</span>`).join('')}
+                </div>
+                ${
+                  bd.refinement_chips.length > 0
+                    ? `<div class="row" style="gap:6px;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--border);">
+                        <span class="small muted">1-tap steer:</span>
+                        ${bd.refinement_chips
+                          .map(
+                            (chip) =>
+                              `<button type="button" class="chip-hairline" data-action="apply-refinement-chip" data-append="${esc(chip.append_text)}">+ ${esc(chip.label)}</button>`,
+                          )
+                          .join('')}
+                      </div>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
+
+        ${
+          project.menuProposals && project.menuProposals.length > 0
+            ? `
+              <div class="stack-sm" id="proposed-menus-deck" style="padding-top:10px;border-top:1px solid var(--border);">
+                <div class="row-between">
+                  <div class="eyebrow">Proposed Theme Suggestions (${project.menuProposals.length} directions — select one or mix &amp; match any course)</div>
+                  ${!aiReady ? `<button type="button" class="btn btn-sm" data-action="open-ai-modal">✨ Upgrade with Free Gemini Key</button>` : ''}
+                </div>
+                <div class="variation-grid">
+                  ${project.menuProposals
+                    .map((prop, pIdx) => {
+                      const isChosen = project.selectedProposalId === prop.id;
+                      const tableMoods = (prop.tablescape_options || [])
+                        .map((t) => t.title)
+                        .filter(Boolean)
+                        .join(' · ');
+                      return `
+                        <div class="var-card ${isChosen ? 'selected' : ''}" id="proposal-card-${pIdx}">
+                          <div class="row-between">
+                            <span class="pill ${isChosen ? 'pill-accent' : 'pill-muted'}">${esc(prop.direction_badge)}</span>
+                            ${isChosen ? '<span class="pill pill-ok">✓ Selected</span>' : ''}
+                          </div>
+                          <div>
+                            <div class="serif" style="font-size:18px;font-weight:600;">${esc(prop.title)}</div>
+                            <div class="small muted" style="margin-top:2px;">${esc(prop.why_it_works)}</div>
+                          </div>
+                          <div class="small pill pill-ok" style="align-self:flex-start;white-space:normal;max-width:100%;line-height:1.35;">${esc(prop.make_ahead_summary)}</div>
+                          <div class="surface-alt small stack-sm" style="gap:6px;">
+                            ${prop.recipes
+                              .map((r, rIdx) => {
+                                const isAnchorDish =
+                                  Boolean(prop.keeps_anchor_recipe) &&
+                                  Boolean(prop.anchor_course) &&
+                                  r.course.toLowerCase() === String(prop.anchor_course).toLowerCase();
+                                return `
+                                <div class="row-between" style="gap:6px;align-items:flex-start;">
+                                  <div style="min-width:0;flex:1;">
+                                    <div class="row" style="gap:4px;">
+                                      <span class="eyebrow" style="font-size:10px;">${esc(r.course)}</span>
+                                      ${isAnchorDish ? '<span class="pill pill-accent" style="padding:1px 6px;font-size:10px;">★ Your Anchor Dish</span>' : ''}
+                                    </div>
+                                    <strong>${esc(r.title)}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    style="padding:3px 7px;font-size:11px;flex-shrink:0;"
+                                    data-action="swap-proposal-dish"
+                                    data-prop-idx="${pIdx}"
+                                    data-rec-idx="${rIdx}"
+                                    title="Swap only this ${esc(r.course)} into your active menu"
+                                  >
+                                    Swap in
+                                  </button>
+                                </div>
+                              `;
+                              })
+                              .join('')}
+                          </div>
+                          ${
+                            tableMoods
+                              ? `<div class="small muted" style="line-height:1.35;"><strong>Table moods:</strong> ${esc(tableMoods)}</div>`
+                              : ''
+                          }
+                          <button
+                            type="button"
+                            id="btn-apply-proposal-${pIdx}"
+                            class="btn ${isChosen ? '' : 'btn-accent'}"
+                            style="margin-top:auto;width:100%;justify-content:center;"
+                            data-action="apply-menu-proposal"
+                            data-prop-idx="${pIdx}"
+                          >
+                            ${isChosen ? 'Tailor Courses in 1B →' : 'Select &amp; Tailor This Theme →'}
+                          </button>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+
+                <div class="row" style="flex-wrap:nowrap;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
+                  <input
+                    type="text"
+                    id="input-proposal-feedback"
+                    data-action="sync-proposal-feedback"
+                    value="${esc(project.proposalFeedback || '')}"
+                    placeholder="Steer these 3 themes (e.g., lighter starter, swap dessert for citrus tart, keep oven off)..."
+                  />
+                  <button type="button" id="btn-refine-proposals" class="btn btn-sm btn-accent" data-action="refine-proposals" ${aiBusyLabel ? 'disabled' : ''}>
+                    ✨ Refine Proposals
+                  </button>
+                </div>
+              </div>
+            `
+            : ''
+        }
+      </div>
+
+      <!-- Guests & Non-Negotiables (auto-filled from free text above, editable anytime) -->
       <div class="card stack">
         <div class="row-between">
           <div>
@@ -154,111 +361,6 @@ function renderSubstep1A(
               : ''
           }
         </div>
-      </div>
-
-      <!-- Idea -> Proposed Menu Suggestions Deck -->
-      <div class="card surface-warm stack">
-        <div class="row-between">
-          <div>
-            <div class="row">
-              <span class="eyebrow">Idea → Proposed Menu Suggestions</span>
-              <span class="pill ${aiReady ? 'pill-ok' : 'pill-muted'}">${aiReady ? 'Free Gemini Connected ($0)' : 'Works Offline · Free Gemini Optional'}</span>
-            </div>
-            <h2 class="editorial" style="margin:3px 0 0;font-size:20px;">Enter a dish idea, cuisine, season, or pantry craving</h2>
-          </div>
-          ${
-            !aiReady
-              ? `<button type="button" id="btn-open-ai-modal-1a" class="btn btn-sm" data-action="open-ai-modal">Connect Free Gemini ($0)</button>`
-              : ''
-          }
-        </div>
-        <div class="stack-sm">
-          <textarea
-            id="input-ai-menu-craving"
-            data-action="sync-craving-input"
-            rows="2"
-            placeholder="e.g., Modern Tokyo izakaya dinner around miso-glazed black cod, crisp citrus counterpoint, and a make-ahead matcha dessert..."
-          >${esc(project.cravingPrompt || '')}</textarea>
-          <div class="row-between">
-            <label class="row small muted" style="cursor:pointer;">
-              <input type="checkbox" id="chk-ai-web-search" style="width:auto;" />
-              <span>Ground with live Google Search (Free Tier · 500/day on Gemini 3.5 Flash-Lite)</span>
-            </label>
-            <div class="row">
-              <button type="button" id="btn-propose-menus" class="btn btn-accent" data-action="propose-menus" ${aiBusyLabel ? 'disabled' : ''}>
-                ${aiBusyLabel ? esc(aiBusyLabel) : aiReady ? '✨ Propose 3 Menu Suggestions' : 'Propose 3 Menu Ideas'}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        ${
-          project.menuProposals && project.menuProposals.length > 0
-            ? `
-              <div class="stack-sm" id="proposed-menus-deck" style="padding-top:10px;border-top:1px solid var(--border);">
-                <div class="row-between">
-                  <div class="eyebrow">Proposed Menu Suggestions (${project.menuProposals.length} directions — select one or mix &amp; match any course)</div>
-                  ${!aiReady ? `<button type="button" class="btn btn-sm" data-action="open-ai-modal">✨ Upgrade with Free Gemini Key</button>` : ''}
-                </div>
-                <div class="variation-grid">
-                  ${project.menuProposals
-                    .map((prop, pIdx) => {
-                      const isChosen = project.selectedProposalId === prop.id;
-                      return `
-                        <div class="var-card ${isChosen ? 'selected' : ''}" id="proposal-card-${pIdx}">
-                          <div class="row-between">
-                            <span class="pill ${isChosen ? 'pill-accent' : 'pill-muted'}">${esc(prop.direction_badge)}</span>
-                            ${isChosen ? '<span class="pill pill-ok">✓ Selected</span>' : ''}
-                          </div>
-                          <div>
-                            <div class="serif" style="font-size:18px;font-weight:600;">${esc(prop.title)}</div>
-                            <div class="small muted" style="margin-top:2px;">${esc(prop.why_it_works)}</div>
-                          </div>
-                          <div class="small pill pill-ok" style="align-self:flex-start;white-space:normal;max-width:100%;line-height:1.35;">${esc(prop.make_ahead_summary)}</div>
-                          <div class="surface-alt small stack-sm" style="gap:6px;">
-                            ${prop.recipes
-                              .map(
-                                (r, rIdx) => `
-                                <div class="row-between" style="gap:6px;align-items:flex-start;">
-                                  <div style="min-width:0;flex:1;">
-                                    <span class="eyebrow" style="display:block;font-size:10px;">${esc(r.course)}</span>
-                                    <strong>${esc(r.title)}</strong>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    class="btn btn-sm"
-                                    style="padding:3px 7px;font-size:11px;flex-shrink:0;"
-                                    data-action="swap-proposal-dish"
-                                    data-prop-idx="${pIdx}"
-                                    data-rec-idx="${rIdx}"
-                                    title="Swap only this ${esc(r.course)} into your active menu"
-                                  >
-                                    Swap in
-                                  </button>
-                                </div>
-                              `,
-                              )
-                              .join('')}
-                          </div>
-                          <button
-                            type="button"
-                            id="btn-apply-proposal-${pIdx}"
-                            class="btn ${isChosen ? '' : 'btn-accent'}"
-                            style="margin-top:auto;width:100%;justify-content:center;"
-                            data-action="apply-menu-proposal"
-                            data-prop-idx="${pIdx}"
-                          >
-                            ${isChosen ? 'Tailor Courses in 1B →' : 'Select & Tailor This Menu →'}
-                          </button>
-                        </div>
-                      `;
-                    })
-                    .join('')}
-                </div>
-              </div>
-            `
-            : ''
-        }
       </div>
 
       <!-- Curated Chef-Tested Solo-Chef Starter Menus (Zero API Key Needed!) -->
@@ -430,6 +532,15 @@ function renderSubstep1B(
                     </div>
                   </div>
                   <div class="row">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      data-action="build-theme-around-dish"
+                      data-id="${esc(rec.id)}"
+                      title="Pin this dish verbatim and generate 3 complete dinner themes around it"
+                    >
+                      ✨ Build Theme Around This Dish
+                    </button>
                     <button type="button" class="btn btn-sm" data-action="toggle-recipe-drawer" data-id="${esc(rec.id)}">
                       ${isOpen ? 'Hide Ingredients & Steps ▴' : `Inspect / Edit (${rec.ingredients.length} items) ▾`}
                     </button>

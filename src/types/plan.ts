@@ -71,6 +71,31 @@ export interface SketchDiagram {
   elements: SketchElement[];
 }
 
+export type IntakeMode =
+  | 'ingredient_spark'
+  | 'anchor_recipe'
+  | 'full_theme'
+  | 'help_me_design';
+
+export interface IntakeBreakdown {
+  raw_text: string;
+  mode: IntakeMode;
+  mode_label: string;
+  summary: string;
+  anchor_ingredients: string[];
+  anchor_recipe_title?: string;
+  anchor_recipe_course?: CourseSlot;
+  detected_url?: string;
+  vibe_tags: string[];
+  extracted_guests?: number;
+  extracted_serve_time?: string;
+  extracted_budget_max?: number;
+  extracted_dietary: string[];
+  extracted_exclusions: string[];
+  refinement_chips: { label: string; append_text: string }[];
+  needs_help_designing: boolean;
+}
+
 export interface MenuProposal {
   id: string;
   direction_badge: string;
@@ -79,6 +104,9 @@ export interface MenuProposal {
   why_it_works: string;
   make_ahead_summary: string;
   recipes: RecipeSpec[];
+  keeps_anchor_recipe?: boolean;
+  anchor_course?: CourseSlot;
+  tablescape_options?: TablescapeOption[];
 }
 
 export interface TablescapeBlueprint {

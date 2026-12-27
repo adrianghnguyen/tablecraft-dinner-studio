@@ -3,12 +3,14 @@ import type {
   CourseSlot,
   DinnerSpec,
   DishMatrix,
+  IntakeBreakdown,
   MenuProposal,
   PlatingLevel,
   RecipeSpec,
   SketchDiagram,
   SketchElement,
   SketchElementKind,
+  TablescapeOption,
   VariationKey,
   VesselPaletteKey,
   VesselShape,
@@ -16,6 +18,7 @@ import type {
 import { CURATED_DISH_CATALOG, CURATED_MENU_PRESETS } from '../catalog/curatedMenus';
 import { VESSEL_THEMES, buildDefaultDishMatrix } from '../blueprints/svgRenderer';
 import { foldText, slugDash } from '../compiler/compileDinnerPlan';
+import { buildThemeTablescapes } from '../intake/analyzeFreeText';
 
 export type FreeTierTextModel =
   | 'gemini-4-hydrogen'
@@ -588,8 +591,12 @@ export async function generateMenuWithGemini(params: {
 }
 
 /**
- * Generates 3 distinct, selectable 5-course menu proposals around a user's idea,
- * craving, star ingredient, or occasion using Free-Tier Gemini (`gemini-3.5-flash-lite` -> `gemini-4-hydrogen`).
+ * Generates 3 distinct, selectable 5-course menu proposals around ANY free-flow intake:
+ * - Single ingredient spark ("wild mushrooms & thyme")
+ * - Full theme brief with inline logistics
+ * - Pinned arbitrary anchor recipe (preserved verbatim in its course slot while generating the other 4!)
+ * - Open-ended "help me design" prompt
+ * - Follow-up refinement feedback steering
  */
 export async function proposeMenusWithGemini(params: {
   prompt: string;
@@ -598,36 +605,113 @@ export async function proposeMenusWithGemini(params: {
   exclusions: string[];
   useWebSearch?: boolean;
   apiKey?: string;
+  breakdown?: IntakeBreakdown;
+  anchorRecipe?: RecipeSpec | null;
+  feedbackNote?: string;
+  vesselPalette?: VesselPaletteKey;
 }): Promise<{ proposals: MenuProposal[]; modelUsed: string }> {
+  const slots: CourseSlot[] = ['Aperitif', 'Welcome Snack', 'Star Main', 'Counterpoint', 'Dessert'];
+  const anchor = params.anchorRecipe || null;
+  const anchorCourse: CourseSlot | undefined = anchor
+    ? (slots.find((s) => s.toLowerCase() === String(anchor.course).toLowerCase()) || 'Star Main')
+    : undefined;
+  const missingCourses: CourseSlot[] = anchorCourse
+    ? slots.filter((s) => s !== anchorCourse)
+    : slots;
+  const palette: VesselPaletteKey = params.vesselPalette || 'warm_cream';
+
   const exclusionsNote = params.exclusions.length
     ? `CRITICAL HARD EXCLUSIONS (NEVER INCLUDE EVEN AS DERIVATIVES): ${params.exclusions.join('; ')}`
     : 'No explicit ingredient exclusions.';
   const dietNote = params.dietaryRestrictions.length
     ? `Dietary requirements: ${params.dietaryRestrictions.join(', ')}.`
     : 'Open omnivore menu.';
+  const breakdownHint = params.breakdown
+    ? [
+        `Intake mode: ${params.breakdown.mode_label}.`,
+        params.breakdown.anchor_ingredients.length
+          ? `Key anchor ingredients: ${params.breakdown.anchor_ingredients.join(', ')}.`
+          : '',
+        params.breakdown.vibe_tags.length
+          ? `Desired vibes: ${params.breakdown.vibe_tags.join(', ')}.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const feedbackHint = params.feedbackNote?.trim()
+    ? `HOST FOLLOW-UP REFINEMENT REQUEST: "${params.feedbackNote.trim()}"`
+    : '';
+
+  const anchorIngSummary = anchor
+    ? anchor.ingredients
+        .map((i) => (typeof i === 'string' ? i : i.item))
+        .filter(Boolean)
+        .slice(0, 12)
+        .join(', ')
+    : '';
 
   const systemInstruction = [
     'You are an experienced solo-chef dinner party sommelier designing calm, high-make-ahead menus for 1 pair of hands and 1 home oven.',
-    'Propose 3 distinct 5-course dinner menu directions tailored to the host request:',
-    '  1. "Calm Make-Ahead Bistro" (>=70% day-before prep, ultra-low dinner-night hands)',
-    '  2. "Bright Modern Seasonal" (vibrant acid/herb contrast & crisp textures)',
-    '  3. "Cozy Crowd-Pleaser Elevated" (warm comforting centerpiece with restaurant polish)',
-    'Every proposal MUST include 5 courses in exact order: "Aperitif", "Welcome Snack", "Star Main", "Counterpoint", "Dessert".',
-    'Keep each recipe concise and practical: 4-7 atomic ingredients with realistic USD est_cost & buy_timing, and 2-3 bullet-first method steps ({ title, bullets[] }).',
+    anchor
+      ? [
+          `The host has LOCKED an exact anchor recipe in "${anchorCourse}": "${anchor.title}" (key ingredients: ${anchorIngSummary}).`,
+          `Do NOT rewrite or replace the anchor dish. Propose EXACTLY 3 distinct complementary dinner theme directions around it, each providing ONLY the 4 missing courses (${missingCourses.join(', ')}):`,
+          '  1. "Calm Make-Ahead Pairing" (>=70% day-before prep so the anchor dish is your sole dinner-night focus)',
+          '  2. "Bright Citrus & Herb Counterpoint" (vibrant acid/herb contrasts & crisp textures that lift the anchor dish)',
+          '  3. "Cozy Elevated Bistro" (warm comforting accompaniments & restaurant polish around the anchor dish)',
+          'Prioritize shared herbs/aromatics/citrus with the anchor dish and avoid oven temperature clashes.',
+        ].join('\n')
+      : [
+          'Propose EXACTLY 3 distinct 5-course dinner menu directions tailored to the host brief:',
+          '  1. "Calm Make-Ahead Bistro" (>=70% day-before prep, ultra-low dinner-night hands)',
+          '  2. "Bright Modern Seasonal" (vibrant acid/herb contrast & crisp textures)',
+          '  3. "Cozy Crowd-Pleaser Elevated" (warm comforting centerpiece with restaurant polish)',
+          'Every proposal MUST include 5 courses in exact order: "Aperitif", "Welcome Snack", "Star Main", "Counterpoint", "Dessert".',
+        ].join('\n'),
+    'Keep each recipe concise and practical: 4-6 atomic ingredients with realistic USD est_cost & buy_timing, and 2-3 crisp bullet-first method steps ({ title, bullets[] }).',
+    'Include EXACTLY 3 compact theme-matched "tablescape_options" objects (A, B, C) per proposal: { title, vibe, summary, linens_lighting, music_cue, candle_style ("taper"|"votive"|"lantern") }.',
     exclusionsNote,
     dietNote,
-  ].join('\n');
+    breakdownHint,
+    feedbackHint,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const conciseBrief =
+    anchor && params.prompt.includes('\n')
+      ? `Design 3 distinct dinner themes around "${anchor.title}"`
+      : `Host free-flow brief: "${params.prompt}"`;
 
   const userPrompt = [
-    `Host idea / craving: "${params.prompt}" for ${params.guests} guests (write base ingredient quantities for 4 guests).`,
-    'Return ONLY valid JSON: { "proposals": [ { "direction_badge", "title", "subtitle", "why_it_works", "make_ahead_summary", "recipes": [5 recipe objects] } ] }.',
+    `${conciseBrief} for ${params.guests} guests (write base ingredient quantities for 4 guests).`,
+    anchor
+      ? `Generate EXACTLY 3 complementary themes (4 missing courses each: ${missingCourses.join(', ')}) tailored around "${anchor.title}".`
+      : 'Generate EXACTLY 3 complete 5-course proposals.',
+    'Return ONLY valid JSON: { "proposals": [ { "direction_badge", "title", "subtitle", "why_it_works", "make_ahead_summary", "recipes": [...], "tablescape_options": [3 compact objects] } ] }.',
   ].join('\n');
+
+  const tablescapeMiniSchema = {
+    type: 'object',
+    properties: {
+      title: { type: 'string' },
+      vibe: { type: 'string' },
+      summary: { type: 'string' },
+      linens_lighting: { type: 'string' },
+      music_cue: { type: 'string' },
+      candle_style: { type: 'string', enum: ['taper', 'votive', 'lantern'] },
+    },
+    required: ['title', 'summary'],
+  };
 
   const proposalSchema = {
     type: 'object',
     properties: {
       proposals: {
         type: 'array',
+        minItems: 3,
+        maxItems: 3,
         items: {
           type: 'object',
           properties: {
@@ -637,6 +721,12 @@ export async function proposeMenusWithGemini(params: {
             why_it_works: { type: 'string' },
             make_ahead_summary: { type: 'string' },
             recipes: { type: 'array', items: RECIPE_JSON_SCHEMA },
+            tablescape_options: {
+              type: 'array',
+              minItems: 3,
+              maxItems: 3,
+              items: tablescapeMiniSchema,
+            },
           },
           required: ['title', 'recipes'],
         },
@@ -646,7 +736,7 @@ export async function proposeMenusWithGemini(params: {
   };
 
   const cacheKey = hashCacheKey(
-    `proposals3|${params.prompt}|${params.guests}|${params.dietaryRestrictions.join(',')}|${params.exclusions.join(',')}|${Boolean(params.useWebSearch)}`,
+    `proposals5|${params.prompt}|${params.guests}|${params.dietaryRestrictions.join(',')}|${params.exclusions.join(',')}|${anchor?.id || ''}|${params.feedbackNote || ''}|${Boolean(params.useWebSearch)}`,
   );
 
   const { text, modelUsed } = await runFreeTierInteraction({
@@ -662,7 +752,6 @@ export async function proposeMenusWithGemini(params: {
   const parsed = JSON.parse(extractJsonText(text)) as {
     proposals?: Record<string, unknown>[];
   };
-  const slots: CourseSlot[] = ['Aperitif', 'Welcome Snack', 'Star Main', 'Counterpoint', 'Dessert'];
   const rawList = Array.isArray(parsed.proposals) ? parsed.proposals : [];
 
   const proposals: MenuProposal[] = rawList
@@ -671,11 +760,81 @@ export async function proposeMenusWithGemini(params: {
       const rawRecipes = Array.isArray(p.recipes)
         ? (p.recipes as Record<string, unknown>[])
         : [];
-      const recipes = rawRecipes.slice(0, 5).map((r, rIdx) => {
-        const spec = sanitizeGeneratedRecipe(r, slots[rIdx] || 'Star Main', pIdx * 10 + rIdx);
-        spec.id = `${spec.id}-p${pIdx + 1}`;
-        return spec;
-      });
+      const recipes: RecipeSpec[] = [];
+
+      if (anchor && anchorCourse) {
+        const sanitizedPool = rawRecipes.map((r, rIdx) => {
+          const requestedCourse = String(r.course || '');
+          const matchedSlot =
+            missingCourses.find(
+              (ms) => ms.toLowerCase() === requestedCourse.toLowerCase(),
+            ) || missingCourses[rIdx % missingCourses.length];
+          const spec = sanitizeGeneratedRecipe(r, matchedSlot, pIdx * 10 + rIdx);
+          spec.id = `${spec.id}-p${pIdx + 1}`;
+          return spec;
+        });
+
+        for (const slot of slots) {
+          if (slot === anchorCourse) {
+            const exactAnchor = structuredClone(anchor);
+            exactAnchor.course = anchorCourse;
+            recipes.push(exactAnchor);
+          } else {
+            const match =
+              sanitizedPool.find(
+                (r) =>
+                  r.course.toLowerCase() === slot.toLowerCase() &&
+                  !recipes.some((existing) => existing.id === r.id),
+              ) ||
+              sanitizedPool.find(
+                (r) => !recipes.some((existing) => existing.id === r.id),
+              );
+            if (match) {
+              match.course = slot;
+              recipes.push(match);
+            }
+          }
+        }
+      } else {
+        rawRecipes.slice(0, 5).forEach((r, rIdx) => {
+          const spec = sanitizeGeneratedRecipe(r, slots[rIdx] || 'Star Main', pIdx * 10 + rIdx);
+          spec.id = `${spec.id}-p${pIdx + 1}`;
+          recipes.push(spec);
+        });
+      }
+
+      const propTitle = String(p.title || `Proposed Menu ${pIdx + 1}`).trim();
+      const propSubtitle = String(
+        p.subtitle || recipes.map((r) => r.short_title || r.title).slice(1, 4).join(' · '),
+      ).trim();
+
+      const rawTables = Array.isArray(p.tablescape_options)
+        ? (p.tablescape_options as Record<string, unknown>[]).map((tb) => ({
+            title: tb.title ? String(tb.title) : undefined,
+            vibe: tb.vibe ? String(tb.vibe) : undefined,
+            summary: tb.summary ? String(tb.summary) : undefined,
+            linens_lighting: tb.linens_lighting ? String(tb.linens_lighting) : undefined,
+            music_cue: tb.music_cue ? String(tb.music_cue) : undefined,
+            blueprint: tb.candle_style
+              ? {
+                  runner_color: '#E6D7C3',
+                  linen_tone: '#FAF4EA',
+                  vessel_palette: palette,
+                  candle_style: String(tb.candle_style) as 'taper' | 'votive' | 'lantern',
+                  greenery_note: '',
+                  accent_color: '#A44528',
+                }
+              : undefined,
+          }))
+        : undefined;
+
+      const themeTablescapes: TablescapeOption[] = buildThemeTablescapes(
+        propTitle,
+        `${propSubtitle} ${params.breakdown?.vibe_tags.join(' ') || ''}`,
+        palette,
+        rawTables,
+      );
+
       return {
         id: `prop-${pIdx + 1}-${Date.now().toString(36).slice(-4)}`,
         direction_badge: String(
@@ -683,10 +842,8 @@ export async function proposeMenusWithGemini(params: {
             ['Option A · Make-Ahead Calm', 'Option B · Bright Seasonal', 'Option C · Cozy Elevated'][pIdx] ||
             'Proposed Direction',
         ).trim(),
-        title: String(p.title || `Proposed Menu ${pIdx + 1}`).trim(),
-        subtitle: String(
-          p.subtitle || recipes.map((r) => r.short_title || r.title).slice(1, 4).join(' · '),
-        ).trim(),
+        title: propTitle,
+        subtitle: propSubtitle,
         why_it_works: String(
           p.why_it_works || 'Balanced for one pair of hands and zero oven temperature clashes.',
         ).trim(),
@@ -694,6 +851,9 @@ export async function proposeMenusWithGemini(params: {
           p.make_ahead_summary || '70% day-before prep · relaxed dinner-night finish',
         ).trim(),
         recipes,
+        keeps_anchor_recipe: Boolean(anchor && anchorCourse),
+        anchor_course: anchorCourse,
+        tablescape_options: themeTablescapes,
       };
     })
     .filter((p) => p.recipes.length >= 3);
@@ -702,31 +862,68 @@ export async function proposeMenusWithGemini(params: {
     throw new Error('Could not parse menu proposals — try phrasing your idea with a main ingredient or cuisine.');
   }
 
+  if (proposals.length < 3) {
+    const seenTitles = new Set(proposals.map((p) => p.title.toLowerCase().trim()));
+    const fallbackPool = proposeMenusOffline({
+      prompt: params.prompt,
+      dietaryRestrictions: params.dietaryRestrictions,
+      exclusions: params.exclusions,
+      breakdown: params.breakdown,
+      anchorRecipe: params.anchorRecipe,
+      vesselPalette: palette,
+    });
+    for (const fb of fallbackPool) {
+      if (proposals.length >= 3) break;
+      const key = fb.title.toLowerCase().trim();
+      if (!seenTitles.has(key)) {
+        seenTitles.add(key);
+        proposals.push(fb);
+      }
+    }
+  }
+
   return { proposals, modelUsed };
 }
 
 /**
- * Instant zero-key proposal matcher so users without an API key can also type an idea
- * and get 3 curated solo-chef menu suggestions filtered by exclusions & keywords.
+ * Instant zero-key proposal matcher so users without an API key can also type
+ * ANY free-flow text (ingredient spark, theme, pasted anchor recipe, or "help me design")
+ * and get 3 curated solo-chef menu suggestions with theme-matched tablescapes.
  */
 export function proposeMenusOffline(params: {
   prompt: string;
   dietaryRestrictions: string[];
   exclusions: string[];
+  breakdown?: IntakeBreakdown;
+  anchorRecipe?: RecipeSpec | null;
+  vesselPalette?: VesselPaletteKey;
 }): MenuProposal[] {
-  const tokens = foldText(params.prompt)
+  const anchor = params.anchorRecipe || null;
+  const slots: CourseSlot[] = ['Aperitif', 'Welcome Snack', 'Star Main', 'Counterpoint', 'Dessert'];
+  const anchorCourse: CourseSlot | undefined = anchor
+    ? (slots.find((s) => s.toLowerCase() === String(anchor.course).toLowerCase()) || 'Star Main')
+    : undefined;
+  const palette: VesselPaletteKey = params.vesselPalette || 'warm_cream';
+
+  const anchorIngText = anchor
+    ? anchor.ingredients.map((i) => (typeof i === 'string' ? i : i.item)).join(' ')
+    : '';
+  const searchSource = `${params.prompt} ${params.breakdown?.anchor_ingredients.join(' ') || ''} ${params.breakdown?.vibe_tags.join(' ') || ''} ${anchor?.title || ''} ${anchorIngText}`;
+  const tokens = foldText(searchSource)
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length >= 3);
-  const exclFold = params.exclusions.map((e) => foldText(e).replace(/^strictly\s+no\s+|^no\s+/, '').trim()).filter(Boolean);
+  const exclFold = params.exclusions
+    .map((e) => foldText(e).replace(/^strictly\s+no\s+|^no\s+/, '').trim())
+    .filter(Boolean);
 
   const scoredPresets = CURATED_MENU_PRESETS.map((preset) => {
-    const recipes = preset.recipe_ids
+    const presetRecipes = preset.recipe_ids
       .map((id) => CURATED_DISH_CATALOG.find((d) => d.id === id))
       .filter((r): r is RecipeSpec => Boolean(r))
       .map((r) => structuredClone(r));
 
     const hay = foldText(
-      `${preset.title} ${preset.tagline} ${preset.cuisine_badge} ${preset.dietary_badges.join(' ')} ${recipes.map((r) => r.title).join(' ')}`,
+      `${preset.title} ${preset.tagline} ${preset.cuisine_badge} ${preset.dietary_badges.join(' ')} ${presetRecipes.map((r) => r.title).join(' ')}`,
     );
     let score = 0;
     for (const tk of tokens) {
@@ -738,18 +935,53 @@ export function proposeMenusOffline(params: {
     for (const ex of exclFold) {
       if (ex && hay.includes(ex)) score -= 20;
     }
-    return { preset, recipes, score };
+    return { preset, presetRecipes, score };
   }).sort((a, b) => b.score - a.score);
 
-  return scoredPresets.slice(0, 3).map(({ preset, recipes }, idx) => ({
-    id: `offline-prop-${preset.id}`,
-    direction_badge: `${['Proposal A', 'Proposal B', 'Proposal C'][idx]} · ${preset.cuisine_badge}`,
-    title: preset.title,
-    subtitle: preset.tagline,
-    why_it_works: `Chef-tested solo-chef workflow (${preset.default_serving_format}).`,
-    make_ahead_summary: preset.make_ahead_highlight,
-    recipes,
-  }));
+  return scoredPresets.slice(0, 3).map(({ preset, presetRecipes }, idx) => {
+    const recipes: RecipeSpec[] = anchor && anchorCourse
+      ? slots.map((slot) => {
+          if (slot === anchorCourse) {
+            const exactAnchor = structuredClone(anchor);
+            exactAnchor.course = anchorCourse;
+            return exactAnchor;
+          }
+          const matched = presetRecipes.find(
+            (r) => r.course.toLowerCase() === slot.toLowerCase(),
+          );
+          return matched ? { ...matched, course: slot } : presetRecipes[0];
+        })
+      : presetRecipes;
+
+    const title = anchor
+      ? `${preset.cuisine_badge} Theme for ${anchor.short_title || anchor.title}`
+      : preset.title;
+    const subtitle = anchor
+      ? recipes
+          .filter((r) => ['Star Main', 'Counterpoint', 'Dessert'].includes(String(r.course)))
+          .map((r) => r.short_title || r.title)
+          .join(' · ')
+      : preset.tagline;
+
+    return {
+      id: `offline-prop-${preset.id}${anchor ? '-anchor' : ''}`,
+      direction_badge: `${['Proposal A', 'Proposal B', 'Proposal C'][idx]} · ${preset.cuisine_badge}`,
+      title,
+      subtitle,
+      why_it_works: anchor
+        ? `Keeps "${anchor.title}" verbatim and pairs 4 complementary solo-chef courses.`
+        : `Chef-tested solo-chef workflow (${preset.default_serving_format}).`,
+      make_ahead_summary: preset.make_ahead_highlight,
+      recipes,
+      keeps_anchor_recipe: Boolean(anchor && anchorCourse),
+      anchor_course: anchorCourse,
+      tablescape_options: buildThemeTablescapes(
+        title,
+        `${preset.vibe} ${preset.cuisine_badge} ${params.breakdown?.vibe_tags.join(' ') || ''}`,
+        palette,
+      ),
+    };
+  });
 }
 
 export async function extractRecipeWithGemini(params: {
@@ -856,6 +1088,7 @@ export async function generateCustomPlatingMatrixWithGemini(params: {
   recipe: RecipeSpec;
   vesselPalette: VesselPaletteKey;
   exclusions: string[];
+  styleHint?: string;
 }): Promise<{ matrix: DishMatrix; modelUsed: string }> {
   const fallbackMatrix = buildDefaultDishMatrix(params.recipe, params.vesselPalette);
   const vesselName = VESSEL_THEMES[params.vesselPalette]?.label || 'Warm Matte Cream Stoneware';
@@ -864,6 +1097,7 @@ export async function generateCustomPlatingMatrixWithGemini(params: {
     'You are an editorial plating director creating a 3x3 home-replicable plating matrix (Effortless, Elevated, Stretch x A, B, C) with parametric 320x220 SVG blueprint coordinates.',
     `Home vessel palette: ${vesselName}.`,
     params.exclusions.length ? `Hard exclusions: ${params.exclusions.join('; ')}` : '',
+    params.styleHint?.trim() ? `Host plating style preference: "${params.styleHint.trim()}".` : '',
     'Valid vessel_shape: "round" | "oval" | "bowl" | "platter" | "glass". Valid view: "overhead" | "side" (use "side" + "glass" for drinks).',
     'Valid element kind: "hero" | "lean" | "crescent" | "mound" | "sauce" | "dots" | "arc" | "garnish" | "scatter" | "side" | "glass_fill".',
     'Keep element x in 75..245, y in 55..165, rx in 14..70, ry in 8..48, and 3 distinct pins (1..3) per variation with warm realistic hex colors.',
@@ -878,7 +1112,7 @@ export async function generateCustomPlatingMatrixWithGemini(params: {
     .join(', ');
 
   const cacheKey = hashCacheKey(
-    `matrix|${params.recipe.title}|${ingSummary}|${params.vesselPalette}`,
+    `matrix|${params.recipe.title}|${ingSummary}|${params.vesselPalette}|${params.styleHint || ''}`,
   );
 
   const { text, modelUsed } = await runFreeTierInteraction({

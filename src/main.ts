@@ -13,6 +13,7 @@ import {
   buildDinnerSpecFromProject,
   createDefaultRuntime,
   createProjectFromPreset,
+  getProjectTablescapeOptions,
   loadActiveProject,
   loadImportedLibrary,
   loadKitchenProfile,
@@ -24,10 +25,7 @@ import {
   saveKitchenProfile,
 } from './state/store';
 import { compileDinnerPlan, slugDash } from './compiler/compileDinnerPlan';
-import {
-  DEFAULT_TABLESCAPE_OPTIONS,
-  getCatalogDishById,
-} from './catalog/curatedMenus';
+import { getCatalogDishById } from './catalog/curatedMenus';
 import {
   VESSEL_THEMES,
   buildDefaultDishMatrix,
@@ -38,6 +36,7 @@ import {
   importCopyMeThatFile,
   parsePastedRecipeText,
 } from './importers/recipeImporters';
+import { analyzeFreeTextLocally } from './intake/analyzeFreeText';
 import {
   type FreeTierTextModel,
   type KeyPersistenceScope,
@@ -63,10 +62,12 @@ import {
   populateTablescapeVisuals,
 } from './ai/visualPlatingEngine';
 import {
+  deleteVisualAsset,
   dishVisualKey,
   getVisualAsset,
   hasAnyProjectVisuals,
   hydrateVisualStore,
+  tablescapeVisualKey,
 } from './state/visualStore';
 import { renderStage1View } from './ui/stage1View';
 import { renderStage2View } from './ui/stage2View';
@@ -94,6 +95,7 @@ const expandedRecipeIds = new Set<string>();
 let activeModal: ActiveModalType = null;
 let importCourse: CourseSlot = 'Star Main';
 let importTab: 'cmt' | 'text' | 'url' | 'photo' = 'text';
+let importAsAnchor = false;
 let librarySearch = '';
 let zoomSvgHtml = '';
 let zoomTitle = '';
@@ -365,10 +367,12 @@ async function runStage2VisualHydration(opts: {
       projectId: project.id,
       recipes: project.recipes,
       activeLevels: project.activeMatrixTab,
-      tablescapeOptions: DEFAULT_TABLESCAPE_OPTIONS,
+      tablescapeOptions: getProjectTablescapeOptions(project),
       guests: project.guests,
       vesselPalette: project.vesselPalette,
       exclusions: project.exclusions,
+      styleHints: project.platingStyleHints,
+      themeContext: `${project.title}${project.subtitle ? ` — ${project.subtitle}` : ''}`,
       preferWebPhotosOnly: opts.preferWebPhotosOnly,
       forceRefresh: opts.forceRefresh,
       onProgress: (status) => {
@@ -384,6 +388,128 @@ async function runStage2VisualHydration(opts: {
           : `Loaded ${res.webPhotoCount} distinct culinary plating photos!`,
       );
     }
+  } catch (err) {
+    showToast(formatFriendlyGeminiError(err));
+  } finally {
+    aiBusyLabel = null;
+    renderApp();
+  }
+}
+
+async function runFreeTextBreakdownAndPropose(opts: {
+  feedbackNote?: string;
+  explicitPrompt?: string;
+} = {}): Promise<void> {
+  const box = document.getElementById('input-ai-menu-craving') as HTMLTextAreaElement | null;
+  const searchChk = document.getElementById('chk-ai-web-search') as HTMLInputElement | null;
+  const rawInput = (
+    opts.explicitPrompt !== undefined
+      ? opts.explicitPrompt
+      : (box?.value ?? project.cravingPrompt ?? '')
+  ).trim();
+  const prompt = rawInput || 'Not sure what to cook — help me design a calm 5-course dinner';
+  project.cravingPrompt = rawInput;
+
+  const { breakdown, parsedAnchorRecipe } = analyzeFreeTextLocally(prompt, project.anchorRecipe);
+  project.intakeBreakdown = breakdown;
+
+  let logisticsChanged = false;
+  if (breakdown.extracted_guests) {
+    project.guests = breakdown.extracted_guests;
+    logisticsChanged = true;
+  }
+  if (breakdown.extracted_serve_time) {
+    project.serveTime = breakdown.extracted_serve_time;
+    logisticsChanged = true;
+  }
+  if (breakdown.extracted_budget_max) {
+    project.budgetMax = breakdown.extracted_budget_max;
+    if (project.budgetMin > project.budgetMax - 10) {
+      project.budgetMin = Math.max(15, project.budgetMax - 25);
+    }
+    logisticsChanged = true;
+  }
+  for (const diet of breakdown.extracted_dietary) {
+    if (!project.dietaryRestrictions.includes(diet)) {
+      project.dietaryRestrictions.push(diet);
+      logisticsChanged = true;
+    }
+  }
+  for (const ex of breakdown.extracted_exclusions) {
+    if (!project.exclusions.some((cur) => cur.toLowerCase() === ex.toLowerCase())) {
+      project.exclusions.push(ex);
+      logisticsChanged = true;
+    }
+  }
+  if (parsedAnchorRecipe) {
+    project.anchorRecipe = structuredClone(parsedAnchorRecipe);
+    logisticsChanged = true;
+  }
+  if (logisticsChanged) {
+    project.menuDecisionAudit = null;
+  }
+
+  // If the user pasted a recipe URL and AI key is connected with no anchor yet, extract & pin it first
+  if (breakdown.detected_url && hasAiStudioKey() && !project.anchorRecipe) {
+    aiBusyLabel = 'Extracting recipe link as your anchor dish...';
+    renderApp();
+    try {
+      const { recipe } = await extractRecipeWithGemini({
+        course: 'Star Main',
+        url: breakdown.detected_url,
+        exclusions: project.exclusions,
+      });
+      project.anchorRecipe = structuredClone(recipe);
+      project.intakeBreakdown = analyzeFreeTextLocally(prompt, project.anchorRecipe).breakdown;
+    } catch (err) {
+      showToast(formatFriendlyGeminiError(err));
+    }
+  }
+
+  if (!hasAiStudioKey()) {
+    project.menuProposals = proposeMenusOffline({
+      prompt,
+      dietaryRestrictions: project.dietaryRestrictions,
+      exclusions: project.exclusions,
+      breakdown: project.intakeBreakdown,
+      anchorRecipe: project.anchorRecipe,
+      vesselPalette: project.vesselPalette,
+    });
+    project.selectedProposalId = undefined;
+    aiBusyLabel = null;
+    saveActiveProject(project);
+    showToast(
+      project.anchorRecipe
+        ? `Pinned "${project.anchorRecipe.title}" verbatim and proposed 3 themes!`
+        : `Broke down brief (${project.intakeBreakdown.mode_label}) & proposed 3 themes!`,
+    );
+    return;
+  }
+
+  aiBusyLabel = project.anchorRecipe
+    ? `Designing 3 themes around "${project.anchorRecipe.short_title || project.anchorRecipe.title}"...`
+    : 'Breaking down brief & proposing 3 themes...';
+  renderApp();
+  try {
+    const res = await proposeMenusWithGemini({
+      prompt,
+      guests: project.guests,
+      dietaryRestrictions: project.dietaryRestrictions,
+      exclusions: project.exclusions,
+      breakdown: project.intakeBreakdown,
+      anchorRecipe: project.anchorRecipe,
+      feedbackNote: opts.feedbackNote,
+      vesselPalette: project.vesselPalette,
+      useWebSearch: Boolean(searchChk?.checked),
+    });
+    project.menuProposals = res.proposals;
+    project.selectedProposalId = undefined;
+    saveActiveProject(project);
+    showToast(
+      project.anchorRecipe
+        ? `Built ${res.proposals.length} themes keeping "${project.anchorRecipe.title}" verbatim (${res.modelUsed})!`
+        : `Proposed ${res.proposals.length} themes via ${res.modelUsed}!`,
+    );
   } catch (err) {
     showToast(formatFriendlyGeminiError(err));
   } finally {
@@ -583,6 +709,7 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
               level,
               vesselPalette: project.vesselPalette,
               exclusions: project.exclusions,
+              styleHint: project.platingStyleHints?.[dishId],
             });
           } finally {
             aiBusyLabel = null;
@@ -625,9 +752,10 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       try {
         const res = await populateTablescapeVisuals({
           projectId: project.id,
-          options: DEFAULT_TABLESCAPE_OPTIONS,
+          options: getProjectTablescapeOptions(project),
           guests: project.guests,
           vesselPalette: project.vesselPalette,
+          themeContext: `${project.title}${project.subtitle ? ` — ${project.subtitle}` : ''}`,
         });
         showToast(
           res.sourceKind === 'generated'
@@ -661,6 +789,7 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
           level,
           vesselPalette: project.vesselPalette,
           exclusions: project.exclusions,
+          styleHint: project.platingStyleHints?.[dishId],
         });
         showToast(
           res.sourceKind === 'generated'
@@ -1006,7 +1135,16 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       break;
     }
     case 'open-import-modal': {
+      importAsAnchor = false;
       importCourse = (target.dataset.course as CourseSlot) || 'Star Main';
+      activeModal = 'recipe_import';
+      renderApp();
+      break;
+    }
+    case 'open-anchor-import-modal': {
+      importAsAnchor = true;
+      importCourse = 'Star Main';
+      importTab = 'text';
       activeModal = 'recipe_import';
       renderApp();
       break;
@@ -1022,12 +1160,14 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       break;
     }
     case 'close-modal': {
+      importAsAnchor = false;
       activeModal = null;
       renderApp();
       break;
     }
     case 'backdrop-close': {
       if (ev.target === target) {
+        importAsAnchor = false;
         activeModal = null;
         renderApp();
       }
@@ -1052,11 +1192,20 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
           titleEl?.value,
           urlEl?.value,
         );
-        replaceCourseRecipe(project, importCourse, spec);
+        const asAnchor = importAsAnchor;
+        importAsAnchor = false;
         activeModal = null;
-        project.stage1Step = '1B';
-        showToast(`Added "${spec.title}" to ${importCourse}!`);
-        saveActiveProject(project);
+        if (asAnchor) {
+          project.anchorRecipe = structuredClone(spec);
+          project.cravingPrompt = `Build a complete 5-course dinner theme around ${spec.title}`;
+          project.stage1Step = '1A';
+          await runFreeTextBreakdownAndPropose({ explicitPrompt: project.cravingPrompt });
+        } else {
+          replaceCourseRecipe(project, importCourse, spec);
+          project.stage1Step = '1B';
+          showToast(`Added "${spec.title}" to ${importCourse}!`);
+          saveActiveProject(project);
+        }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Please paste recipe details.');
       }
@@ -1067,11 +1216,20 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       const found = importedLibrary.find((r) => r.id === id);
       if (found) {
         const spec = convertImportedToRecipeSpec(found, importCourse);
-        replaceCourseRecipe(project, importCourse, spec);
+        const asAnchor = importAsAnchor;
+        importAsAnchor = false;
         activeModal = null;
-        project.stage1Step = '1B';
-        showToast(`Loaded "${spec.title}" from CopyMeThat into ${importCourse}!`);
-        saveActiveProject(project);
+        if (asAnchor) {
+          project.anchorRecipe = structuredClone(spec);
+          project.cravingPrompt = `Build a complete 5-course dinner theme around ${spec.title}`;
+          project.stage1Step = '1A';
+          await runFreeTextBreakdownAndPropose({ explicitPrompt: project.cravingPrompt });
+        } else {
+          replaceCourseRecipe(project, importCourse, spec);
+          project.stage1Step = '1B';
+          showToast(`Loaded "${spec.title}" from CopyMeThat into ${importCourse}!`);
+          saveActiveProject(project);
+        }
       }
       break;
     }
@@ -1164,43 +1322,51 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       break;
     }
     case 'propose-menus': {
-      const box = document.getElementById('input-ai-menu-craving') as HTMLTextAreaElement | null;
-      const searchChk = document.getElementById('chk-ai-web-search') as HTMLInputElement | null;
-      const prompt =
-        (box?.value || project.cravingPrompt || '').trim() ||
-        'Cozy candlelit seasonal 5-course dinner for friends';
+      await runFreeTextBreakdownAndPropose();
+      break;
+    }
+    case 'refine-proposals': {
+      const fbInp = document.getElementById('input-proposal-feedback') as HTMLInputElement | null;
+      const feedbackNote = (fbInp?.value ?? project.proposalFeedback ?? '').trim();
+      project.proposalFeedback = feedbackNote;
+      await runFreeTextBreakdownAndPropose({ feedbackNote });
+      break;
+    }
+    case 'fill-example-prompt': {
+      const prompt = (target.dataset.prompt || '').trim();
       project.cravingPrompt = prompt;
-
-      if (!hasAiStudioKey()) {
-        project.menuProposals = proposeMenusOffline({
-          prompt,
-          dietaryRestrictions: project.dietaryRestrictions,
-          exclusions: project.exclusions,
-        });
-        saveActiveProject(project);
-        showToast('Proposed 3 curated solo-chef menu directions! Connect Free Gemini anytime for custom AI menus.');
-        break;
-      }
-
-      aiBusyLabel = 'Proposing 3 tailored 5-course menus...';
-      renderApp();
-      try {
-        const res = await proposeMenusWithGemini({
-          prompt,
-          guests: project.guests,
-          dietaryRestrictions: project.dietaryRestrictions,
-          exclusions: project.exclusions,
-          useWebSearch: Boolean(searchChk?.checked),
-        });
-        project.menuProposals = res.proposals;
-        saveActiveProject(project);
-        showToast(`Proposed ${res.proposals.length} menu directions via ${res.modelUsed}!`);
-      } catch (err) {
-        showToast(formatFriendlyGeminiError(err));
-      } finally {
-        aiBusyLabel = null;
-        renderApp();
-      }
+      project.anchorRecipe = null;
+      await runFreeTextBreakdownAndPropose({ explicitPrompt: prompt });
+      break;
+    }
+    case 'apply-refinement-chip': {
+      const append = (target.dataset.append || '').trim();
+      const box = document.getElementById('input-ai-menu-craving') as HTMLTextAreaElement | null;
+      const cur = (box?.value ?? project.cravingPrompt ?? '').trim();
+      const next = cur
+        ? cur.toLowerCase().includes(append.toLowerCase())
+          ? cur
+          : `${cur}, ${append}`
+        : append;
+      project.cravingPrompt = next;
+      await runFreeTextBreakdownAndPropose({ explicitPrompt: next });
+      break;
+    }
+    case 'clear-anchor-recipe': {
+      project.anchorRecipe = null;
+      project.intakeBreakdown = null;
+      persistAndRender();
+      showToast('Cleared pinned anchor recipe.');
+      break;
+    }
+    case 'build-theme-around-dish': {
+      const rid = target.dataset.id || '';
+      const rec = project.recipes.find((r) => r.id === rid);
+      if (!rec) break;
+      project.anchorRecipe = structuredClone(rec);
+      project.cravingPrompt = `Build a complete 5-course dinner theme around ${rec.title}`;
+      project.stage1Step = '1A';
+      await runFreeTextBreakdownAndPropose({ explicitPrompt: project.cravingPrompt });
       break;
     }
     case 'apply-menu-proposal': {
@@ -1211,6 +1377,14 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       project.title = prop.title;
       project.subtitle = prop.subtitle;
       project.recipes = structuredClone(prop.recipes);
+      project.tablescapeOptions =
+        prop.tablescape_options && prop.tablescape_options.length === 3
+          ? structuredClone(prop.tablescape_options)
+          : undefined;
+      project.tablescapeKey = 'A';
+      for (const tk of ['A', 'B', 'C'] as const) {
+        deleteVisualAsset(tablescapeVisualKey(project.id, tk));
+      }
       project.platingPicks = {};
       project.activeMatrixTab = {};
       project.recipes.forEach((r) => {
@@ -1344,11 +1518,20 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
           notes: noteInp?.value,
           exclusions: project.exclusions,
         });
-        replaceCourseRecipe(project, importCourse, recipe);
+        const asAnchor = importAsAnchor;
+        importAsAnchor = false;
         activeModal = null;
-        project.stage1Step = '1B';
-        saveActiveProject(project);
-        showToast(`Extracted "${recipe.title}" via ${modelUsed}!`);
+        if (asAnchor) {
+          project.anchorRecipe = structuredClone(recipe);
+          project.cravingPrompt = `Build a complete 5-course dinner theme around ${recipe.title}`;
+          project.stage1Step = '1A';
+          await runFreeTextBreakdownAndPropose({ explicitPrompt: project.cravingPrompt });
+        } else {
+          replaceCourseRecipe(project, importCourse, recipe);
+          project.stage1Step = '1B';
+          saveActiveProject(project);
+          showToast(`Extracted "${recipe.title}" via ${modelUsed}!`);
+        }
       } catch (err) {
         showToast(formatFriendlyGeminiError(err));
       } finally {
@@ -1376,11 +1559,20 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
           notes: noteInp?.value,
           exclusions: project.exclusions,
         });
-        replaceCourseRecipe(project, importCourse, recipe);
+        const asAnchor = importAsAnchor;
+        importAsAnchor = false;
         activeModal = null;
-        project.stage1Step = '1B';
-        saveActiveProject(project);
-        showToast(`Scanned "${recipe.title}" via ${modelUsed}!`);
+        if (asAnchor) {
+          project.anchorRecipe = structuredClone(recipe);
+          project.cravingPrompt = `Build a complete 5-course dinner theme around ${recipe.title}`;
+          project.stage1Step = '1A';
+          await runFreeTextBreakdownAndPropose({ explicitPrompt: project.cravingPrompt });
+        } else {
+          replaceCourseRecipe(project, importCourse, recipe);
+          project.stage1Step = '1B';
+          saveActiveProject(project);
+          showToast(`Scanned "${recipe.title}" via ${modelUsed}!`);
+        }
       } catch (err) {
         showToast(formatFriendlyGeminiError(err));
       } finally {
@@ -1405,6 +1597,7 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
           recipe: rec,
           vesselPalette: project.vesselPalette,
           exclusions: project.exclusions,
+          styleHint: project.platingStyleHints?.[dishId],
         });
         rec.matrix = matrix;
         saveActiveProject(project);
@@ -1768,6 +1961,16 @@ function attachGlobalListeners(): void {
     } else if (action === 'sync-craving-input') {
       project.cravingPrompt = target.value;
       saveActiveProject(project);
+    } else if (action === 'sync-proposal-feedback') {
+      project.proposalFeedback = target.value;
+      saveActiveProject(project);
+    } else if (action === 'edit-plating-steer') {
+      const dishId = target.dataset.dish || '';
+      if (dishId) {
+        if (!project.platingStyleHints) project.platingStyleHints = {};
+        project.platingStyleHints[dishId] = target.value;
+        saveActiveProject(project);
+      }
     } else if (action === 'save-kitchen-guest-notes') {
       kitchen.recurring_guest_notes = target.value;
       saveKitchenProfile(kitchen);
