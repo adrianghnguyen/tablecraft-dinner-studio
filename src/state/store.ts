@@ -380,4 +380,11 @@ export function replaceCourseRecipe(
   project.platingPicks[copy.id] = { level: lvl, variant: 'A' };
   project.activeMatrixTab[copy.id] = lvl;
   project.menuDecisionAudit = null;
+
+  const featuredCourses = project.recipes
+    .filter((r) => ['Star Main', 'Counterpoint', 'Dessert'].includes(String(r.course)))
+    .map((r) => r.short_title || r.title);
+  if (featuredCourses.length >= 2) {
+    project.subtitle = featuredCourses.join(' · ');
+  }
 }

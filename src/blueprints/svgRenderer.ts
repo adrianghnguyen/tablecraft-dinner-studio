@@ -394,11 +394,32 @@ export function buildDefaultDishMatrix(
   const ingNames = (recipe.ingredients || [])
     .map((ing) => (typeof ing === 'string' ? ing : ing.item))
     .filter(Boolean);
-  const heroLabel = short.length > 26 ? short.slice(0, 26) : short;
-  const secLabel = ingNames[1] || (isDrink ? 'Ice & Bubbles' : isDessert ? 'Creme / Syrup' : 'Aromatic Base');
+  const trimDishPhrase = (phrase: string, maxChars = 28): string => {
+    const cleaned = phrase.trim();
+    if (cleaned.length <= maxChars) return cleaned;
+    const cut = cleaned.slice(0, maxChars);
+    const wordSafe = /\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut;
+    return wordSafe.replace(/\s+\b(?:with|and|&|in|on|of|for|over|a|an|the)$/i, '').trim() || cut.trim();
+  };
+  const heroLabel = trimDishPhrase(short, 28);
+  const nonStructuralIngs = ingNames.filter(
+    (n) => !/\b(?:egg|eggs|egg\s+yolks?|flour|cornstarch|baking\s+powder|baking\s+soda|gelatin|yeast|water)\b/i.test(n),
+  );
+  const secLabel =
+    nonStructuralIngs.find((n) =>
+      /\b(?:sauce|jus|glaze|syrup|caramel|tahini|vinaigrette|dressing|creme|cream|condensed\s+milk|yogurt|broth|oil|butter|reduction|puree|honey|espresso)\b/i.test(
+        n,
+      ),
+    ) ||
+    nonStructuralIngs[1] ||
+    (isDrink ? 'Ice & Bubbles' : isDessert ? 'Caramel / Creme' : 'Aromatic Base');
   const garnishLabel =
-    ingNames.find((n) => /\b(herb|cilantro|mint|basil|thyme|rosemary|pistachio|walnut|hazelnut|sesame|lime|lemon|orange|shallot|olive|radish|salt)\b/i.test(n)) ||
-    ingNames[ingNames.length - 1] ||
+    nonStructuralIngs.find((n) =>
+      /\b(herb|cilantro|mint|basil|thyme|rosemary|pistachio|walnut|hazelnut|sesame|lime|lemon|orange|shallot|olive|radish|salt|espresso)\b/i.test(
+        n,
+      ),
+    ) ||
+    nonStructuralIngs[nonStructuralIngs.length - 1] ||
     'Fresh Finish';
 
   const heroColor = isDrink

@@ -347,8 +347,15 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       const st = Number(target.dataset.stage) as StudioStage;
       if (st === 1 || st === 2 || st === 3) {
         project.stage = st;
-        window.scrollTo({ top: 0, behavior: 'smooth' });
         persistAndRender();
+        if (!navigator.userAgent.includes('jsdom')) {
+          try {
+            window.scrollTo(0, 0);
+            document.documentElement.scrollTop = 0;
+          } catch {
+            // ignore in headless test environments
+          }
+        }
       }
       break;
     }
@@ -357,6 +364,14 @@ async function handleActionClick(target: HTMLElement, ev: Event): Promise<void> 
       if (step === '1A' || step === '1B' || step === '1C') {
         project.stage1Step = step;
         persistAndRender();
+        if (!navigator.userAgent.includes('jsdom')) {
+          try {
+            window.scrollTo(0, 0);
+            document.documentElement.scrollTop = 0;
+          } catch {
+            // ignore in headless test environments
+          }
+        }
       }
       break;
     }

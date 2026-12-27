@@ -16,7 +16,10 @@ import {
   buildDinnerSpecFromProject,
   createProjectFromPreset,
   loadKitchenProfile,
+  replaceCourseRecipe,
 } from '../src/state/store';
+import { buildDefaultDishMatrix } from '../src/blueprints/svgRenderer';
+import { parsePastedRecipeText } from '../src/importers/recipeImporters';
 import { esc, safeUrl } from '../src/ui/helpers';
 import { renderStage1View } from '../src/ui/stage1View';
 import { renderStage2View } from '../src/ui/stage2View';
@@ -193,5 +196,34 @@ describe('3-Stage Non-Technical Web UI Flow & XSS Hardening', () => {
       aiModalTrigger.click();
       expect(document.body.innerHTML).toContain('aistudio.google.com');
     }
+  });
+
+  it('flags pre-receipt budget overruns, updates menu subtitle on course swap, and trims blueprint copy cleanly', () => {
+    const project = createProjectFromPreset(CURATED_MENU_PRESETS[0].id);
+    project.guests = 6; // scales estToBuy ($90.63) above $85 max target
+
+    const spec = buildDinnerSpecFromProject(project);
+    const { plan, report } = compileDinnerPlan(spec);
+    const preReceiptBudget = computeBudgetRollup(plan, report, project);
+    expect(preReceiptBudget.hasAnyReceipts).toBe(false);
+    expect(preReceiptBudget.isOverTarget).toBe(true);
+
+    // Replace Counterpoint and verify dynamic subtitle updates and blueprint copy stays clean
+    const carrots = parsePastedRecipeText(
+      `Roasted Baby Carrots with Tahini\nServes: 6\nIngredients:\n- 2 lbs baby carrots\n- 3 tbsp tahini\n- 1 lemon\nInstructions:\n1. Roast carrots.`,
+      'Counterpoint',
+    );
+    replaceCourseRecipe(project, 'Counterpoint', carrots);
+    expect(project.subtitle).toContain('Roasted Baby Carrots with Tahini');
+    expect(project.subtitle.toLowerCase()).not.toContain('green mango');
+
+    const carrotMatrix = buildDefaultDishMatrix(carrots, 'charcoal_slate');
+    const stretchSteps = carrotMatrix.Stretch.variations.B.steps.join(' ');
+    expect(stretchSteps).not.toContain('Carrots with on');
+
+    const flan = project.recipes.find((r) => r.title.toLowerCase().includes('flan'))!;
+    const flanMatrix = buildDefaultDishMatrix(flan, 'charcoal_slate');
+    const flanSteps = flanMatrix.Elevated.variations.A.steps.join(' ');
+    expect(flanSteps).not.toMatch(/\bEggs\b/);
   });
 });

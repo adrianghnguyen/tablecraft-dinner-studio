@@ -65,8 +65,7 @@ export function computeBudgetRollup(
 
   const projectedTotal = hasAnyReceipts ? spentSoFar + remainingEst : estToBuy;
   const targetMax = report.budget_audit.target_max;
-  const isOverTarget =
-    hasAnyReceipts && targetMax !== null && projectedTotal > targetMax + 0.01;
+  const isOverTarget = targetMax !== null && projectedTotal > targetMax + 0.01;
 
   return {
     estToBuy: Number(estToBuy.toFixed(2)),
@@ -506,7 +505,7 @@ function renderShopTab(
                                 <span class="small muted">Pantry</span>
                               </label>
 
-                              <span class="chip-hairline shop-cat-col" style="opacity:${inPantry ? '0.65' : '1'};overflow:hidden;text-overflow:ellipsis;">${esc(it.aisle)}</span>
+                              <span class="chip-hairline shop-cat-col" style="opacity:${inPantry ? '0.65' : '1'};justify-self:start;white-space:nowrap;">${esc(it.aisle)}</span>
 
                               <div style="min-width:0;">
                                 <div style="${inCart ? 'text-decoration:line-through;' : ''}">
