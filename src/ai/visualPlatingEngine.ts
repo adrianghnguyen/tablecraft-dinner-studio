@@ -360,30 +360,28 @@ async function fetchCuratedFoodDbPhotos(
       return hits;
     }
 
-    // Extract dish search terms for TheMealDB
-    const keywords: string[] = [];
-    for (const term of [
-      'pork',
-      'salmon',
-      'cod',
-      'fish',
-      'beef',
-      'chicken',
-      'duck',
-      'lamb',
-      'mushroom',
-      'carrot',
-      'salad',
-      'pasta',
-      'risotto',
-      'cake',
-      'tart',
-      'chocolate',
-      'caramel',
-      'lemon',
-    ]) {
-      if (text.includes(term)) keywords.push(term);
-    }
+    // Extract dish search terms for TheMealDB (keep dessert keywords strictly on Dessert course)
+    const isDessertCourse = String(recipe.course).toLowerCase().includes('dessert');
+    const candidateTerms = isDessertCourse
+      ? ['cake', 'tart', 'chocolate', 'caramel', 'custard', 'mousse', 'lemon', 'apple']
+      : [
+          'pork',
+          'salmon',
+          'cod',
+          'fish',
+          'beef',
+          'chicken',
+          'duck',
+          'lamb',
+          'mushroom',
+          'carrot',
+          'salad',
+          'pasta',
+          'risotto',
+        ];
+    const keywords = candidateTerms.filter((term) =>
+      new RegExp(`\\b${term}s?\\b`, 'i').test(text),
+    );
 
     for (const kw of keywords.slice(0, 2)) {
       if (hits.length >= limit) break;
