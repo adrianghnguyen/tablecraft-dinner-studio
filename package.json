@@ -1,0 +1,25 @@
+{
+  "name": "tablecraft-dinner-studio",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Free-tier, externally hostable Solo-Chef Dinner Hosting & Plating Studio powered by deterministic scheduling and optional Google AI Studio free-tier models.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "build:singlefile": "tsc --noEmit && vite build && node scripts/bundle-singlefile.mjs",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "jsdom": "^31.3.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0"
+  }
+}
